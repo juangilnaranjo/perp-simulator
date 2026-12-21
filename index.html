@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perp simulator</title>
+  <meta name="claude:search" content="An interactive simulator for a leveraged perpetual futures trade on silver, gold, bitcoin or any other Hyperliquid market. You set margin, leverage, entry, hold time, funding rate, stop loss and take profit, and see the liquidation price, fees, a profit and loss chart and a scenario table. Dark trading-terminal look, similar to an exchange order panel." />
+  <meta name="theme-color" content="#0b0e11" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN for P&L & Liquidation Curve -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            hlBg: '#0b0e11',
+            hlPanel: '#13171c',
+            hlPanelLight: '#192028',
+            hlBorder: '#212b36',
+            hlTeal: '#50d2c1',
+            hlTealAlt: '#26a69a',
+            hlRed: '#ef4444',
+            hlAmber: '#f59e0b',
+            hlText: '#e2e8f0',
+            hlMuted: '#8492a6',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #0b0e11;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 9999px;
+      background: #212b36;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #50d2c1;
+      border: 2px solid #0b0e11;
+      box-shadow: 0 0 0 2px rgba(80, 210, 193, 0.35);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="range"].sl-slider::-webkit-slider-thumb {
+      background: #ef4444;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+    }
+    input[type="range"].tp-slider::-webkit-slider-thumb {
+      background: #26a69a;
+      box-shadow: 0 0 0 2px rgba(38, 166, 154, 0.35);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #50d2c1;
+      border: 2px solid #0b0e11;
+      box-shadow: 0 0 0 2px rgba(80, 210, 193, 0.35);
+    }
+
+    html, body { overflow-x: clip; }
+    @media (pointer: coarse) {
+      input[type="range"] { height: 8px; margin: 12px 0; }
+      input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; }
+      input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; }
+      input[type="number"] { font-size: 16px !important; }
+      button { min-height: 36px; }
+      input[type="checkbox"] { width: 20px !important; height: 20px !important; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0b0e11; }
+    ::-webkit-scrollbar-thumb { background: #212b36; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #2f3e4e; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-hlTeal/30 selection:text-hlTeal">
+
+  <!-- Top Navigation Header -->
+  <header class="sm:sticky sm:top-0 z-30 border-b border-hlBorder bg-hlPanel/95 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex items-center gap-3">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-hlTeal/15 border border-hlTeal/40 text-hlTeal font-bold text-lg">
+          Ag
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Hyperliquid <span id="assetPair">SILVER-USDC</span> Perpetual Futures Simulator</h1>
+            <span class="rounded bg-hlTeal/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-hlTeal border border-hlTeal/30" id="assetBadge">25x xyz</span>
+          </div>
+          <p class="text-xs text-hlMuted">Interactive Market vs. Limit, Stop Loss / Take Profit, Liquidation &amp; Funding Visualizer</p>
+        </div>
+      </div>
+
+      <!-- Preset Scenarios Bar -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-hlMuted hidden md:inline">Presets:</span>
+        <button data-preset="thesis2027" class="preset-btn rounded-lg border border-hlBorder bg-hlPanelLight px-2.5 py-1.5 text-xs font-medium text-hlText transition hover:border-hlTeal/60 hover:text-hlTeal">
+          My 2027 Thesis (6x, $1k)
+        </button>
+        <button data-preset="scalp25x" class="preset-btn rounded-lg border border-hlBorder bg-hlPanelLight px-2.5 py-1.5 text-xs font-medium text-hlText transition hover:border-hlRed/60 hover:text-hlRed">
+          Max-Leverage Scalp
+        </button>
+        <button data-preset="chopBleed" class="preset-btn rounded-lg border border-hlBorder bg-hlPanelLight px-2.5 py-1.5 text-xs font-medium text-hlText transition hover:border-hlAmber/60 hover:text-hlAmber">
+          Sideways Chop Bleed
+        </button>
+        <button data-preset="safeSwing" class="preset-btn rounded-lg border border-hlBorder bg-hlPanelLight px-2.5 py-1.5 text-xs font-medium text-hlText transition hover:border-hlTeal/60 hover:text-hlTeal">
+          Safe Swing (3x)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="mx-auto max-w-7xl px-4 py-5">
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+
+      <!-- LEFT COLUMN: Order Panel & Controls -->
+      <section class="lg:col-span-4 space-y-4">
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4 shadow-lg">
+          <div class="mb-4 flex items-center justify-between border-b border-hlBorder pb-3">
+            <h2 class="text-sm font-semibold text-white uppercase tracking-wider">Order Setup Controls</h2>
+            <label class="flex items-center gap-1.5 font-mono text-xs text-hlMuted" title="Type today's Mark price from the Hyperliquid screen">
+              Mark $
+              <input id="inputSpot" type="number" min="1" step="0.01" value="43.25"
+                class="w-20 rounded border border-hlBorder bg-hlBg px-1.5 py-0.5 text-right font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+            </label>
+          </div>
+
+          <!-- Asset picker -->
+          <div class="mb-3 grid grid-cols-2 gap-2 rounded-lg border border-hlBorder bg-hlBg p-3">
+            <label class="col-span-2 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-hlMuted">
+              Asset
+              <select id="selAsset" class="w-40 rounded border border-hlBorder bg-hlPanel px-2 py-1 text-xs font-medium normal-case tracking-normal text-white focus:border-hlTeal focus:outline-none"></select>
+            </label>
+            <label class="col-span-2 flex items-center justify-between gap-2 text-[11px] text-hlMuted">
+              <span>Hyperliquid ticker (for live prices)</span>
+              <input id="inputTicker" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. BTC or xyz:TSLA"
+                class="w-32 rounded border border-hlBorder bg-hlPanel px-2 py-1 font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+            </label>
+            <label class="flex items-center justify-between gap-2 text-[11px] text-hlMuted">
+              Max leverage
+              <input id="inputMaxLev" type="number" min="1" max="100" step="1" value="25"
+                class="w-14 rounded border border-hlBorder bg-hlPanel px-1.5 py-1 text-right font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+            </label>
+            <label class="flex cursor-pointer items-center justify-end gap-1.5 text-[11px] text-hlMuted" title="Builder-deployed (HIP-3) markets such as stocks and commodities charge 2x the normal fees">
+              <input id="chkHip3" type="checkbox" class="h-3.5 w-3.5 accent-hlTeal" /> HIP-3 market
+            </label>
+            <p id="assetNote" class="col-span-2 text-[10px] leading-snug text-hlMuted"></p>
+          </div>
+
+          <!-- Live warnings (setup mistakes) -->
+          <!-- Live market data from Hyperliquid's public API -->
+          <div class="mb-3 rounded-lg border border-hlBorder bg-hlBg p-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-hlMuted">Live market data</div>
+              <button id="btnLive" type="button" class="rounded-md border border-hlTeal/50 bg-hlTeal/15 px-3 py-1.5 text-xs font-semibold text-hlTeal hover:bg-hlTeal/25">↻ Refresh</button>
+            </div>
+            <div id="liveGrid" class="mt-2 hidden grid grid-cols-3 gap-2 font-mono text-[11px]">
+              <div><div class="text-hlMuted font-sans text-[10px]">Mark</div><div id="liveMark" class="text-white font-semibold">–</div></div>
+              <div><div class="text-hlMuted font-sans text-[10px]">Funding now</div><div id="liveFundNow" class="text-white font-semibold">–</div></div>
+              <div><div class="text-hlMuted font-sans text-[10px]">30-day avg</div><div id="liveFund30" class="text-white font-semibold">–</div></div>
+            </div>
+            <div id="liveFundBtns" class="mt-2 hidden grid grid-cols-2 gap-1.5">
+              <button id="btnUseFundNow" type="button" class="rounded border border-hlBorder bg-hlPanel py-1 text-[10px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">Use funding now</button>
+              <button id="btnUseFund30" type="button" class="rounded border border-hlBorder bg-hlPanel py-1 text-[10px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">Use 30-day avg</button>
+            </div>
+            <p id="liveStatus" class="mt-2 text-[10px] leading-snug text-hlMuted">Tap Refresh to load the live price and funding.</p>
+          </div>
+
+          <div id="setupWarnings" class="mb-3 hidden space-y-1.5"></div>
+
+          <!-- 1. Margin Mode & Direction -->
+          <div class="mb-4 grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-hlMuted">Margin Mode</label>
+              <div class="grid grid-cols-2 rounded-lg bg-hlBg p-1 border border-hlBorder">
+                <button id="btnIsolated" class="rounded-md py-1.5 text-xs font-semibold transition bg-hlTeal/20 text-hlTeal border border-hlTeal/40">Isolated</button>
+                <button id="btnCross" class="rounded-md py-1.5 text-xs font-semibold transition text-hlMuted hover:text-white border border-transparent">Cross</button>
+              </div>
+            </div>
+            <div>
+              <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-hlMuted">Direction</label>
+              <div class="grid grid-cols-2 rounded-lg bg-hlBg p-1 border border-hlBorder">
+                <button id="btnLong" class="rounded-md py-1.5 text-xs font-bold transition bg-hlTeal text-hlBg">Long</button>
+                <button id="btnShort" class="rounded-md py-1.5 text-xs font-bold transition text-hlMuted hover:text-white">Short</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Order Type: Market (Taker) vs Limit (Maker) -->
+          <div class="mb-3 rounded-lg border border-hlBorder bg-hlBg p-3">
+            <div class="mb-2 flex items-center justify-between">
+              <label class="text-[11px] font-semibold uppercase tracking-wider text-hlMuted">Order Type</label>
+              <span id="feeSavingsBadge" class="rounded-full bg-hlTeal/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-hlTeal border border-hlTeal/30">
+                Save $0.00 on Limit
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 rounded-lg bg-hlPanel p-1 border border-hlBorder mb-2.5">
+              <button id="btnMarket" class="rounded-md py-1.5 text-xs font-semibold transition bg-hlPanelLight text-white border border-hlTeal/40">
+                Market (Taker)
+              </button>
+              <button id="btnLimit" class="rounded-md py-1.5 text-xs font-semibold transition text-hlMuted hover:text-white border border-transparent">
+                Limit (Maker)
+              </button>
+            </div>
+
+            <!-- Live Order Type Explanation -->
+            <div id="orderTypeExplain" class="text-[11px] leading-snug text-hlMuted"></div>
+
+            <!-- Custom Limit Entry Price (shown when Limit is selected) -->
+            <div id="limitPriceBox" class="mt-3 hidden border-t border-hlBorder pt-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="inputLimitEntry" class="text-xs font-medium text-hlTeal">Limit Entry Price ($/<span class="unitLbl">oz</span>)</label>
+                <div class="relative w-28">
+                  <span class="absolute left-2.5 top-1.5 font-mono text-xs text-hlMuted">$</span>
+                  <input id="inputLimitEntry" type="number" min="1" step="0.05" value="41.50"
+                    class="w-full rounded-lg border border-hlTeal/50 bg-hlPanel py-1 pl-6 pr-2 text-right font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+                </div>
+              </div>
+              <div class="mt-2 flex gap-1.5">
+                <button data-limit="41.50" class="limit-quick flex-1 rounded border border-hlBorder bg-hlPanel py-1 font-mono text-[10px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">$41.50</button>
+                <button data-limit="38.50" class="limit-quick flex-1 rounded border border-hlBorder bg-hlPanel py-1 font-mono text-[10px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">$38.50</button>
+                <button data-limit="35.00" class="limit-quick flex-1 rounded border border-hlBorder bg-hlPanel py-1 font-mono text-[10px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">$35.00</button>
+              </div>
+            </div>
+
+            <!-- HIP-3 Growth Mode Checkbox -->
+            <label class="mt-3 flex cursor-pointer items-center justify-between border-t border-hlBorder pt-2.5 text-[11px]">
+              <span class="flex items-center gap-2 text-hlText">
+                <input id="chkGrowthMode" type="checkbox" class="h-3.5 w-3.5 rounded border-hlBorder bg-hlPanel accent-hlTeal" />
+                <span>HIP-3 Growth Mode <span class="text-hlTeal font-semibold">(-90% fee)</span></span>
+              </span>
+              <span id="labelGrowthRates" class="font-mono text-[10px] text-hlMuted">0.090% / 0.030%</span>
+            </label>
+          </div>
+
+          <!-- 3. Collateral / Margin & Wallet -->
+          <div class="mb-4 grid grid-cols-2 gap-3">
+            <div>
+              <label for="inputMargin" class="mb-1 block text-xs text-hlMuted">Collateral / Margin ($)</label>
+              <input id="inputMargin" type="number" min="10" step="50" value="1000"
+                class="w-full rounded-lg border border-hlBorder bg-hlBg px-3 py-2 font-mono text-sm text-white focus:border-hlTeal focus:outline-none" />
+            </div>
+            <div>
+              <label for="inputWallet" class="mb-1 block text-xs text-hlMuted">Total Wallet ($)</label>
+              <input id="inputWallet" type="number" min="10" step="100" value="1000"
+                class="w-full rounded-lg border border-hlBorder bg-hlBg px-3 py-2 font-mono text-sm text-white focus:border-hlTeal focus:outline-none" />
+            </div>
+            <p id="walletHint" class="col-span-2 -mt-1 text-[10px] leading-snug text-hlMuted"></p>
+          </div>
+
+          <!-- 4. Leverage Slider -->
+          <div class="mb-4">
+            <div class="mb-1.5 flex items-center justify-between">
+              <label for="sliderLeverage" class="text-xs text-hlMuted">Leverage Multiplier</label>
+              <span id="labelLeverage" class="font-mono text-sm font-bold text-hlTeal">6x</span>
+            </div>
+            <input id="sliderLeverage" type="range" min="1" max="25" step="1" value="6" />
+            <div class="mt-2 grid grid-cols-4 gap-1.5">
+              <button data-lev="3" class="lev-preset rounded border border-hlBorder bg-hlBg py-1 font-mono text-[11px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">3x</button>
+              <button data-lev="6" class="lev-preset rounded border border-hlTeal/50 bg-hlTeal/15 py-1 font-mono text-[11px] text-hlTeal">6x</button>
+              <button data-lev="10" class="lev-preset rounded border border-hlBorder bg-hlBg py-1 font-mono text-[11px] text-hlMuted hover:border-hlTeal hover:text-hlTeal">10x</button>
+              <button data-lev="25" id="levMaxBtn" class="lev-preset rounded border border-hlBorder bg-hlBg py-1 font-mono text-[11px] text-hlMuted hover:border-hlRed hover:text-hlRed">25x</button>
+            </div>
+          </div>
+
+          <!-- 5. Hold Duration & Funding Rate -->
+          <div class="mb-4 space-y-3 border-t border-hlBorder pt-3.5">
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label for="sliderMonths" class="text-xs text-hlMuted">Hold Duration</label>
+                <span id="labelMonths" class="font-mono text-xs font-semibold text-white">6 Months</span>
+              </div>
+              <input id="sliderMonths" type="range" min="1" max="12" step="1" value="6" />
+            </div>
+
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label for="sliderFunding" class="text-xs text-hlMuted">Annualized Funding Rate</label>
+                <span id="labelFunding" class="font-mono text-xs font-semibold text-hlAmber">+8.0% / yr</span>
+              </div>
+              <input id="sliderFunding" type="range" min="-20" max="30" step="0.5" value="8" />
+            </div>
+          </div>
+
+          <!-- 6. Stop Loss (SL) & Take Profit (TP) Controls -->
+          <div class="space-y-3 border-t border-hlBorder pt-3.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[11px] font-semibold uppercase tracking-wider text-white">Stop Loss &amp; Take Profit</h3>
+              <span id="rrBadge" class="rounded bg-hlTeal/15 px-2 py-0.5 font-mono text-[11px] font-bold text-hlTeal border border-hlTeal/30">R:R 5.3 : 1</span>
+            </div>
+
+            <!-- SL Warning Banner (hidden unless SL is worse than Liq) -->
+            <div id="slLiqWarning" class="hidden rounded-lg border px-3 py-2 text-[11px] font-medium"></div>
+
+            <!-- Stop Loss Box -->
+            <div class="rounded-lg border border-hlBorder bg-hlBg p-2.5">
+              <div class="mb-1.5 flex items-center justify-between">
+                <label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-hlRed">
+                  <input id="chkSL" type="checkbox" checked class="h-3.5 w-3.5 rounded accent-hlRed" />
+                  Stop Loss (SL)
+                </label>
+                <div class="relative w-24">
+                  <span class="absolute left-2 top-1 font-mono text-[11px] text-hlMuted">$</span>
+                  <input id="inputSL" type="number" min="1" step="0.10" value="39.50"
+                    class="w-full rounded border border-hlBorder bg-hlPanel py-0.5 pl-5 pr-1.5 text-right font-mono text-xs text-white focus:border-hlRed focus:outline-none" />
+                </div>
+              </div>
+              <input id="sliderSL" class="sl-slider" type="range" min="15" max="120" step="0.05" value="39.50" />
+              <div class="mt-1.5 flex justify-between font-mono text-[10px]">
+                <span class="text-hlMuted">Max Loss (incl. fees):</span>
+                <span id="labelSLLoss" class="font-semibold text-hlRed">-$531.60 (-53.2%)</span>
+              </div>
+            </div>
+
+            <!-- Take Profit Box -->
+            <div class="rounded-lg border border-hlBorder bg-hlBg p-2.5">
+              <div class="mb-1.5 flex items-center justify-between">
+                <label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-hlTealAlt">
+                  <input id="chkTP" type="checkbox" checked class="h-3.5 w-3.5 rounded accent-hlTealAlt" />
+                  Take Profit (TP)
+                </label>
+                <div class="relative w-24">
+                  <span class="absolute left-2 top-1 font-mono text-[11px] text-hlMuted">$</span>
+                  <input id="inputTP" type="number" min="1" step="0.25" value="64.88"
+                    class="w-full rounded border border-hlBorder bg-hlPanel py-0.5 pl-5 pr-1.5 text-right font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+                </div>
+              </div>
+              <input id="sliderTP" class="tp-slider" type="range" min="15" max="120" step="0.05" value="64.88" />
+              <div class="mt-1.5 flex justify-between font-mono text-[10px]">
+                <span class="text-hlMuted">Target Gain (net fees &amp; fund):</span>
+                <span id="labelTPGain" class="font-semibold text-hlTeal">+$2,749.20 (+274.9%)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: KPIs, Diagrams, Chart & Tables -->
+      <section class="lg:col-span-8 space-y-5">
+
+        <!-- 1. Margin vs. Leveraged Position + Key Metrics -->
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div class="rounded-xl border border-hlBorder bg-hlPanel p-3.5">
+            <div class="text-[11px] font-medium uppercase tracking-wider text-hlMuted">Order Value</div>
+            <div id="kpiPosition" class="mt-1 font-mono text-xl font-bold text-white">$6,000</div>
+            <div class="mt-1 text-[11px] text-hlMuted">
+              <span id="kpiOunces">138.7 oz</span> · <span id="kpiLevText">6x</span>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-hlBorder bg-hlPanel p-3.5">
+            <div class="text-[11px] font-medium uppercase tracking-wider text-hlMuted">Liquidation (at entry)</div>
+            <div id="kpiLiqPrice" class="mt-1 font-mono text-xl font-bold text-hlAmber">–</div>
+            <div id="kpiLiqPct" class="mt-1 text-[11px] text-hlMuted"></div>
+            <div id="kpiLiqEnd" class="mt-0.5 text-[11px] text-hlAmber/90"></div>
+          </div>
+
+          <div class="rounded-xl border border-hlBorder bg-hlPanel p-3.5">
+            <div class="text-[11px] font-medium uppercase tracking-wider text-hlMuted">Fees &amp; Funding</div>
+            <div id="kpiFees" class="mt-1 font-mono text-xl font-bold text-hlRed">-$250.80</div>
+            <div id="kpiFeesDetail" class="mt-1 text-[11px] text-hlMuted">Fees -$10.80 · Fund -$240</div>
+          </div>
+
+          <div id="kpiPnlCard" class="rounded-xl border border-hlTeal/40 bg-hlTeal/10 p-3.5">
+            <div class="text-[11px] font-medium uppercase tracking-wider text-hlMuted">Risk / Reward</div>
+            <div id="kpiRR" class="mt-1 font-mono text-xl font-bold text-hlTeal">5.17 : 1</div>
+            <div id="kpiTPSub" class="mt-1 text-[11px] font-medium text-hlTeal">TP +274.9% ROI</div>
+          </div>
+        </div>
+
+        <!-- 2. Margin vs Leveraged Position Visual Bar -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Margin vs. Leveraged Position Breakdown</h3>
+              <p class="text-xs text-hlMuted">Profits, losses, trading fees, and funding apply to the <strong>Order Value</strong> (Margin × Leverage).</p>
+            </div>
+            <span id="entryBadge" class="rounded-full bg-hlBg px-2.5 py-1 font-mono text-[11px] font-semibold text-hlText border border-hlBorder">
+              Market Entry: $43.25
+            </span>
+          </div>
+          <div class="space-y-2.5">
+            <div>
+              <div class="mb-1 flex justify-between text-xs">
+                <span class="font-medium text-hlText">Your Cash Margin (Collateral)</span>
+                <span id="barMarginText" class="font-mono font-semibold text-hlTeal">$1,000.00</span>
+              </div>
+              <div class="h-5 w-full overflow-hidden rounded-lg bg-hlBg border border-hlBorder p-0.5">
+                <div id="barMarginFill" class="h-full rounded bg-hlTeal transition-all duration-200" style="width: 16.6%;"></div>
+              </div>
+            </div>
+            <div>
+              <div class="mb-1 flex justify-between text-xs">
+                <span class="font-medium text-hlText">Leveraged Position (Order Value)</span>
+                <span id="barPosText" class="font-mono font-semibold text-white">$6,000.00</span>
+              </div>
+              <div class="flex h-5 w-full overflow-hidden rounded-lg bg-hlBg border border-hlBorder p-0.5">
+                <div id="barPosOwn" class="h-full rounded-l bg-hlTeal/90 transition-all duration-200" style="width: 16.6%;"></div>
+                <div id="barPosBorrowed" class="flex h-full flex-1 items-center justify-center rounded-r bg-blue-500/25 border-l border-hlBg font-mono text-[10px] font-semibold text-blue-300">
+                  Borrowed Exposure ($5,000)
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Technical Silver Price Ruler -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Price Ruler (<span id="rulerRangeLabel">$30 – $70</span>/<span class="unitLbl">oz</span>)</h3>
+              <p class="text-xs text-hlMuted">Compare your <strong>Entry</strong>, <strong>SL</strong>, <strong>Liquidation</strong>, and <strong>TP</strong> against key support levels.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 text-[10px] font-medium">
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-hlAmber"></span> Liq</span>
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-hlRed"></span> SL</span>
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-white"></span> Entry</span>
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-hlTeal"></span> TP</span>
+            </div>
+          </div>
+
+          <div class="relative pt-8 pb-11 px-2">
+            <div class="relative h-3 w-full rounded-full bg-gradient-to-r from-hlRed/35 via-hlAmber/20 to-hlTeal/35 border border-hlBorder">
+              <!-- Active Range Fill -->
+              <div id="rulerZone" class="absolute top-0 bottom-0 bg-hlTeal/20 rounded-full transition-all duration-200"></div>
+
+              <!-- Current Market Reference ($43.25) -->
+              <div id="rulerSpotTick" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-0" style="left: 33.125%;">
+                <div class="h-4 w-0.5 bg-slate-400/60"></div>
+              </div>
+
+              <!-- Liquidation Marker -->
+              <div id="markerLiq" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 transition-all duration-200">
+                <div class="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-hlAmber px-1.5 py-0.5 font-mono text-[9px] font-bold text-hlBg shadow">
+                  LIQ $<span id="rulerLiqVal">38.68</span>
+                </div>
+                <div class="h-5 w-1.5 rounded-full bg-hlAmber ring-2 ring-hlBg"></div>
+              </div>
+
+              <!-- Stop Loss Marker -->
+              <div id="markerSL" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 transition-all duration-200">
+                <div class="absolute top-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-hlRed px-1.5 py-0.5 font-mono text-[9px] font-bold text-white shadow">
+                  SL $<span id="rulerSLVal">39.50</span>
+                </div>
+                <div class="h-5 w-1.5 rounded-full bg-hlRed ring-2 ring-hlBg"></div>
+              </div>
+
+              <!-- Entry Marker -->
+              <div id="markerEntry" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 transition-all duration-200">
+                <div class="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[9px] font-bold text-hlBg shadow">
+                  IN $<span id="rulerEntryVal">43.25</span>
+                </div>
+                <div class="h-5 w-1.5 rounded-full bg-white ring-2 ring-hlBg"></div>
+              </div>
+
+              <!-- Take Profit Marker -->
+              <div id="markerTP" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 transition-all duration-200">
+                <div class="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-hlTeal px-1.5 py-0.5 font-mono text-[9px] font-bold text-hlBg shadow">
+                  TP $<span id="rulerTPVal">64.88</span>
+                </div>
+                <div class="h-5 w-1.5 rounded-full bg-hlTeal ring-2 ring-hlBg"></div>
+              </div>
+            </div>
+
+            <!-- Key Technical Support Levels -->
+            <div class="relative mt-2.5 w-full text-[10px] font-mono text-hlMuted">
+              <div class="ruler-level silver-level absolute -translate-x-1/2 text-center" data-price="35">
+                <div class="mx-auto mb-0.5 h-2 w-px bg-hlMuted/60"></div>
+                <div>$35.00</div>
+                <div class="font-sans text-[9px] text-hlMuted/80">Macro Floor</div>
+              </div>
+              <div class="ruler-level silver-level absolute -translate-x-1/2 text-center" data-price="38.20">
+                <div class="mx-auto mb-0.5 h-2 w-px bg-hlMuted/60"></div>
+                <div>$38.20</div>
+                <div class="font-sans text-[9px] text-hlMuted/80">Swing Low</div>
+              </div>
+              <div class="ruler-level silver-level absolute -translate-x-1/2 text-center" data-price="41.36">
+                <div class="mx-auto mb-0.5 h-2 w-px bg-hlMuted/60"></div>
+                <div>$41.36</div>
+                <div class="font-sans text-[9px] text-hlMuted/80">Support</div>
+              </div>
+              <div id="rulerSpotLabel" class="ruler-level absolute -translate-x-1/2 text-center" data-price="spot">
+                <div class="mx-auto mb-0.5 h-2 w-px bg-slate-400"></div>
+                <div class="text-slate-300" id="rulerSpotText">$43.25</div>
+                <div class="font-sans text-[9px] text-slate-400">Mark</div>
+              </div>
+              <div class="ruler-level absolute -translate-x-1/2 text-center" data-price="goal">
+                <div class="mx-auto mb-0.5 h-2 w-px bg-hlMuted/60"></div>
+                <div id="rulerGoalText">$64.88</div>
+                <div class="font-sans text-[9px] text-hlMuted/80">+50% Goal</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Chart.js P&L & Liquidation Curve -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Net P&amp;L Curve: Your Leverage vs. <span class="maxLevLbl">25</span>x Max Leverage</h3>
+              <p class="text-xs text-hlMuted">Vertical lines mark your <strong>Liquidation</strong>, <strong>Stop Loss</strong>, and <strong>Take Profit</strong> levels.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1.5 text-hlTeal font-medium"><span class="h-0.5 w-3.5 bg-hlTeal inline-block"></span> <span id="chartLegendLev">Your 6x</span></span>
+              <span class="flex items-center gap-1.5 text-hlRed font-medium"><span class="h-0.5 w-3.5 border-t-2 border-dashed border-hlRed inline-block"></span> <span class="maxLevLbl">25</span>x Ref</span>
+              <span class="flex items-center gap-1 text-hlAmber"><span class="h-2.5 w-0.5 bg-hlAmber inline-block"></span> Liq</span>
+              <span class="flex items-center gap-1 text-hlRed"><span class="h-2.5 w-0.5 bg-hlRed inline-block"></span> SL</span>
+              <span class="flex items-center gap-1 text-hlTealAlt"><span class="h-2.5 w-0.5 bg-hlTealAlt inline-block"></span> TP</span>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="pnlChart"></canvas>
+          </div>
+        </div>
+
+        <!-- 4b. Costs over time -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-2">
+            <h3 class="text-sm font-semibold text-white">How Funding &amp; Fees Grow Over Time</h3>
+            <p id="timeSummary" class="text-xs text-hlMuted"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] mb-2">
+            <span class="flex items-center gap-1.5 text-hlRed font-medium"><span class="h-2.5 w-3 bg-hlRed/60 inline-block"></span> Fees + funding paid (total so far)</span>
+            <span class="flex items-center gap-1.5 text-hlTeal font-medium"><span class="h-0.5 w-3.5 bg-hlTeal inline-block"></span> Margin left</span>
+            <span class="flex items-center gap-1.5 text-hlAmber font-medium"><span class="h-0.5 w-3.5 border-t-2 border-dashed border-hlAmber inline-block"></span> Liquidation price</span>
+          </div>
+          <div class="relative h-60 w-full">
+            <canvas id="timeChart"></canvas>
+          </div>
+          <div class="mt-3 overflow-x-auto rounded-lg border border-hlBorder">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-hlBg text-[11px] uppercase tracking-wider text-hlMuted">
+                <tr>
+                  <th class="px-3 py-2">Month</th>
+                  <th class="px-3 py-2 text-right">Funding (total)</th>
+                  <th class="px-3 py-2 text-right">Fees (total)</th>
+                  <th class="px-3 py-2 text-right">Margin left</th>
+                  <th class="px-3 py-2 text-right">Liq price</th>
+                  <th class="px-3 py-2 text-right">Break-even</th>
+                </tr>
+              </thead>
+              <tbody id="timeTableBody" class="divide-y divide-hlBorder font-mono"></tbody>
+            </table>
+          </div>
+          <p class="mt-2 text-[10px] leading-snug text-hlMuted">Assumes the price stays at your entry price and funding stays at the rate you picked. Fees include closing the trade at that month. <strong>Break-even</strong> is the price you need just to cover what you've paid so far. Funding is charged on the position size every hour, so it adds up in a straight line.</p>
+        </div>
+
+        <!-- 5. Scenario Comparison Table -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel overflow-hidden">
+          <div class="border-b border-hlBorder px-4 py-3 flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-white">Scenario Comparison Table</h3>
+            <span class="text-[11px] text-hlMuted">Price at the end of the hold · includes fees &amp; full-hold funding · SL/TP close you first if hit</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-hlBg text-[11px] uppercase tracking-wider text-hlMuted">
+                <tr>
+                  <th class="px-4 py-2.5">Scenario</th>
+                  <th class="px-3 py-2.5 text-right">Price</th>
+                  <th class="px-3 py-2.5 text-right">% Move</th>
+                  <th class="px-3 py-2.5 text-right">Fees + Fund</th>
+                  <th class="px-3 py-2.5 text-right">Net P&amp;L</th>
+                  <th class="px-3 py-2.5 text-right">ROI</th>
+                  <th class="px-4 py-2.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="scenarioTableBody" class="divide-y divide-hlBorder font-mono">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 6. Quick Reference: Market vs. Limit & Beginner Glossary -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel overflow-hidden">
+          <button id="glossaryToggle" class="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-hlPanelLight">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Market vs. Limit Guide &amp; Beginner Glossary</h3>
+              <p class="text-xs text-hlMuted">Click to expand plain-English explanations of Order Types, SL/TP, Margin, and Funding.</p>
+            </div>
+            <svg id="glossaryChevron" class="h-5 w-5 text-hlMuted transition-transform duration-200 rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div id="glossaryContent" class="border-t border-hlBorder px-4 py-4">
+            <div class="mb-4 overflow-x-auto rounded-lg border border-hlBorder">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-hlBg text-[11px] uppercase tracking-wider text-hlMuted">
+                  <tr>
+                    <th class="px-3 py-2">Feature</th>
+                    <th class="px-3 py-2 text-hlAmber">Market Order (Taker)</th>
+                    <th class="px-3 py-2 text-hlTeal">Limit Order (Maker)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-hlBorder text-hlMuted">
+                  <tr>
+                    <td class="px-3 py-2 font-medium text-white">Execution Speed</td>
+                    <td class="px-3 py-2">Instant — buys right now at the Mark price (~$<span id="glossSpot">43.25</span>)</td>
+                    <td class="px-3 py-2">Waits — only fills if the price drops to your level</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2 font-medium text-white">HIP-3 Fee Rate</td>
+                    <td class="px-3 py-2 font-mono text-hlAmber">0.090% per side (0.009% Growth)</td>
+                    <td class="px-3 py-2 font-mono text-hlTeal">0.030% per side (0.003% Growth)</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2 font-medium text-white">Slippage Risk</td>
+                    <td class="px-3 py-2">Possible in thin liquidity / big orders</td>
+                    <td class="px-3 py-2">Zero — guaranteed your exact price or better (but it may never fill)</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2 font-medium text-white">Closing Fee (SL / TP)</td>
+                    <td class="px-3 py-2" colspan="2">Hyperliquid's TP/SL are <strong>market</strong> trigger orders by default, so the <em>closing</em> side pays the taker fee no matter how you entered. A Limit entry only saves the <em>opening</em> fee.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs leading-relaxed">
+              <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+                <div class="font-semibold text-hlTeal mb-1">Why Stop Loss MUST Beat Liquidation</div>
+                <p class="text-hlMuted">Always place your Stop Loss <strong>above</strong> your Liquidation Price (for longs). If Liquidation sits higher than your SL, Hyperliquid forcibly closes your trade at ~100% loss before your SL order ever triggers.</p>
+              </div>
+              <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+                <div class="font-semibold text-hlTeal mb-1">Risk / Reward Ratio (R:R)</div>
+                <p class="text-hlMuted">Compares your net <strong>Target Gain (TP)</strong> to your net <strong>Max Loss (SL)</strong>. For example, risking $500 to make $2,500 is a <strong>5 : 1 R:R</strong>—you only need to be right about 1 time in 6 to break even.</p>
+              </div>
+              <div class="rounded-lg border border-hlBorder bg-hlBg p-3 sm:col-span-2">
+                <div class="font-semibold text-hlAmber mb-1">Why Your Liquidation Price Creeps Closer Over Time</div>
+                <p class="text-hlMuted">On Isolated margin, every hourly funding payment you make is taken out of your margin. Less margin = a liquidation price closer to the current price. That is why this tool shows two numbers: your liquidation price <strong>on day 1</strong> (what Hyperliquid shows when you open the trade) and <strong>after the full hold</strong> if funding stays at the rate you picked. A Stop Loss that is safe on day 1 can end up <em>below</em> your liquidation price months later. Adding USDC to the position's margin pushes liquidation back out.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // STATE & CONSTANTS
+    // =========================================================================
+    // Each asset has its own max leverage. Hyperliquid's maintenance margin is half the
+    // initial margin at max leverage: 1 / (2 * maxLev)  (25x -> 2%, 40x -> 1.25%, 10x -> 5%)
+    // Fees (base tier): main perps 0.045% taker / 0.015% maker; HIP-3 markets charge 2x.
+    // Prices below are only starting points: type today's Mark price (or tap Refresh in the live version).
+    const ASSETS = {
+      SILVER: { label: 'Silver', ticker: 'xyz:SILVER', maxLev: 25, hip3: true,  unit: 'oz',   price: 43.25,
+                levels: true, limits: [41.50, 38.50, 35.00] },
+      GOLD:   { label: 'Gold',    ticker: 'xyz:GOLD',  maxLev: 25, hip3: true,  unit: 'oz',   price: 3670 },
+      BTC:    { label: 'Bitcoin', ticker: 'BTC',       maxLev: 40, hip3: false, unit: 'BTC',  price: 90000 },
+      ETH:    { label: 'Ether',   ticker: 'ETH',       maxLev: 25, hip3: false, unit: 'ETH',  price: 3000 },
+      SOL:    { label: 'Solana',  ticker: 'SOL',       maxLev: 20, hip3: false, unit: 'SOL',  price: 130 },
+      HYPE:   { label: 'HYPE',    ticker: 'HYPE',      maxLev: 10, hip3: false, unit: 'HYPE', price: 25 },
+      CUSTOM: { label: 'Other (custom)', ticker: '', maxLev: 20, hip3: false, unit: 'units', price: 100 },
+    };
+    const mmr = () => 1 / (2 * Math.max(1, state.maxLev));
+
+    const state = {
+      asset: 'SILVER',
+      ticker: 'xyz:SILVER',
+      maxLev: 25,
+      hip3: true,
+      unit: 'oz',
+      spot: 43.25,
+      direction: 'long',
+      marginMode: 'isolated',
+      orderType: 'market',    // 'market' | 'limit'
+      growthMode: false,      // HIP-3 Growth Mode (-90% fee)
+      limitEntry: 41.50,
+      wallet: 1000,
+      margin: 1000,
+      leverage: 6,
+      holdMonths: 6,
+      fundingApr: 8.0,
+      useSL: true,
+      slPrice: 39.50,
+      useTP: true,
+      tpPrice: 64.88,
+    };
+
+    let pnlChartInstance = null;
+
+    const $ = (id) => document.getElementById(id);
+    const btnIsolated = $('btnIsolated'), btnCross = $('btnCross');
+    const btnLong = $('btnLong'), btnShort = $('btnShort');
+    const btnMarket = $('btnMarket'), btnLimit = $('btnLimit');
+
+    const fmtUSD = (val, showSign = false) => {
+      const sign = showSign ? (val > 0 ? '+' : val < 0 ? '-' : '') : (val < 0 ? '-' : '');
+      return `${sign}$${Math.abs(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const fmtPct = (val, digits = 1) => `${val > 0 ? '+' : ''}${val.toFixed(digits)}%`;
+    const num = (v, fallback) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : fallback; };
+
+    const getWallet = () => Math.max(10, state.wallet);
+    const getMargin = () => Math.max(10, Math.min(getWallet(), state.margin));
+
+    // A limit buy ABOVE the current price (or a limit sell below it) is "marketable":
+    // it fills instantly at the market price and pays the taker fee.
+    const isMarketableLimit = (direction = state.direction) => state.orderType === 'limit' && (
+      direction === 'long' ? state.limitEntry >= state.spot : state.limitEntry <= state.spot);
+
+    const getEntryPrice = (direction = state.direction) =>
+      (state.orderType === 'market' || isMarketableLimit(direction)) ? state.spot : state.limitEntry;
+
+    const feeRate = (kind) => {
+      const base = (kind === 'taker' ? 0.00045 : 0.00015) * (state.hip3 ? 2 : 1);
+      return state.growthMode ? base * 0.1 : base;
+    };
+    const openFeeKind = (direction = state.direction) =>
+      (state.orderType === 'market' || isMarketableLimit(direction)) ? 'taker' : 'maker';
+
+    // Hyperliquid liquidation formula (maintenance requirement scales with the price):
+    // long : equity + oz*(P - entry) = mmr*oz*P  ->  P = (entry - equity/oz) / (1 - mmr)
+    // short: equity + oz*(entry - P) = mmr*oz*P  ->  P = (entry + equity/oz) / (1 + mmr)
+    function liqPriceFor(direction, entry, ounces, equity) {
+      const p = direction === 'long'
+        ? (entry - equity / ounces) / (1 - mmr())
+        : (entry + equity / ounces) / (1 + mmr());
+      return Math.max(0, p);
+    }
+
+    // =========================================================================
+    // CORE MATH
+    //   exitPrice = where the price is at the end of the hold.
+    //   opts.applyExits = let SL / TP close the trade first (default true).
+    // =========================================================================
+    function computeMetrics(exitPrice, overrides = {}, opts = {}) {
+      const applyExits = opts.applyExits ?? true;
+      const direction = overrides.direction ?? state.direction;
+      const marginMode = overrides.marginMode ?? state.marginMode;
+      const wallet = getWallet();
+      const margin = getMargin();
+      const leverage = Math.max(1, Math.min(state.maxLev, overrides.leverage ?? state.leverage));
+      const entry = getEntryPrice(direction);
+      const months = Math.max(0, state.holdMonths);
+      const fundingApr = state.fundingApr;
+      const isLong = direction === 'long';
+
+      const positionSize = margin * leverage;
+      const ounces = positionSize / entry;
+      const openFee = positionSize * feeRate(openFeeKind(direction));
+
+      // Positive funding: longs pay shorts. Charged on the position size.
+      const fundingSign = isLong ? -1 : 1;
+      const fundingPerMonth = fundingSign * positionSize * (fundingApr / 100) / 12;
+      const fundingCashflow = fundingPerMonth * months;
+
+      const backingEquity = marginMode === 'isolated' ? margin : wallet;
+      const equityAtEntry = backingEquity - openFee;
+      const equityAtEnd = equityAtEntry + fundingCashflow;
+
+      const liqNow = liqPriceFor(direction, entry, ounces, equityAtEntry);
+      const liqEnd = liqPriceFor(direction, entry, ounces, equityAtEnd);
+      const worse = (a, b) => isLong ? a <= b : a >= b;   // is price a at/through level b (adverse side)?
+      const better = (a, b) => isLong ? a >= b : a <= b;  // is price a at/through level b (favourable side)?
+
+      // Funding alone pushed the liquidation price past the entry price
+      const fundingWipedOut = equityAtEnd <= mmr() * positionSize;
+
+      // SL is only useful if it sits between entry and the (end-of-hold) liquidation price
+      const slOnRightSide = isLong ? state.slPrice < entry : state.slPrice > entry;
+      const tpOnRightSide = isLong ? state.tpPrice > entry : state.tpPrice < entry;
+      const slActive = applyExits && state.useSL && slOnRightSide && !worse(state.slPrice, liqEnd);
+      const tpActive = applyExits && state.useTP && tpOnRightSide;
+
+      let fillPrice = exitPrice;
+      let exitReason = 'hold';
+      if (fundingWipedOut) {
+        exitReason = 'liquidated';
+      } else if (slActive && worse(exitPrice, state.slPrice)) {
+        fillPrice = state.slPrice; exitReason = 'sl';
+      } else if (tpActive && better(exitPrice, state.tpPrice)) {
+        fillPrice = state.tpPrice; exitReason = 'tp';
+      } else if (worse(exitPrice, liqEnd)) {
+        exitReason = 'liquidated';
+      }
+
+      const closeFee = ounces * fillPrice * feeRate('taker'); // closes (manual, SL, TP) are market orders
+      const grossPnl = isLong ? ounces * (fillPrice - entry) : ounces * (entry - fillPrice);
+
+      let netPnl, totalFees;
+      if (exitReason === 'liquidated') {
+        // Worst case: the whole backing collateral is lost (Isolated: the margin, Cross: the wallet)
+        netPnl = -backingEquity;
+        totalFees = openFee;
+      } else {
+        totalFees = openFee + closeFee;
+        netPnl = grossPnl - totalFees + fundingCashflow;
+      }
+      const isLiquidated = exitReason === 'liquidated';
+      const finalEquity = Math.max(0, backingEquity + netPnl);
+      const roiPct = (netPnl / margin) * 100;
+
+      return {
+        entry, exitPrice, fillPrice, positionSize, ounces, margin, wallet, openFee, closeFee, totalFees,
+        fundingCashflow, fundingPerMonth, liqNow, liqEnd, liqPrice: liqEnd, grossPnl, netPnl, finalEquity,
+        roiPct, isLiquidated, fundingWipedOut, backingEquity, exitReason, slOnRightSide, tpOnRightSide,
+        equityAtEntry,
+      };
+    }
+
+    // Month at which funding drags the liquidation price up to (through) the stop-loss price
+    function monthLiqReaches(price) {
+      const m = computeMetrics(state.spot);
+      const isLong = state.direction === 'long';
+      for (let t = 0; t <= state.holdMonths + 1e-9; t += 0.05) {
+        const liq = liqPriceFor(state.direction, m.entry, m.ounces, m.equityAtEntry + m.fundingPerMonth * t);
+        if (isLong ? liq >= price : liq <= price) return t;
+      }
+      return null;
+    }
+
+    // =========================================================================
+    // CHART PLUGIN: vertical SL, TP, Liquidation lines (linear x axis = price)
+    // =========================================================================
+    const vLinePlugin = {
+      id: 'vLinePlugin',
+      afterDatasetsDraw(chart) {
+        const { ctx, chartArea: { top, bottom }, scales: { x } } = chart;
+        if (!x) return;
+        const drawVLine = (price, color, label, row = 0) => {
+          if (!Number.isFinite(price) || price < x.min || price > x.max) return;
+          const xPos = x.getPixelForValue(price);
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5;
+          ctx.moveTo(xPos, top);
+          ctx.lineTo(xPos, bottom);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.font = 'bold 10px JetBrains Mono, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(label, xPos, top + 11 + row * 12);
+          ctx.restore();
+        };
+        const m = computeMetrics(state.spot);
+        if (!m.fundingWipedOut) {
+          drawVLine(m.liqNow, '#f59e0b', 'LIQ d1', 0);
+          if (Math.abs(m.liqEnd - m.liqNow) > 0.05) drawVLine(m.liqEnd, '#fb923c', 'LIQ end', 1);
+        }
+        if (state.useSL) drawVLine(state.slPrice, '#ef4444', 'SL', 2);
+        if (state.useTP) drawVLine(state.tpPrice, '#26a69a', 'TP', 0);
+        drawVLine(m.entry, '#e2e8f0', 'IN', 1);
+      }
+    };
+
+    // =========================================================================
+    // UI RENDERING
+    // =========================================================================
+    function warnBox(kind, html) {
+      const cls = kind === 'red'
+        ? 'border-hlRed/50 bg-hlRed/15 text-hlRed'
+        : 'border-hlAmber/50 bg-hlAmber/10 text-hlAmber';
+      return `<div class="rounded-lg border ${cls} px-3 py-2 text-[11px] font-medium leading-snug">${html}</div>`;
+    }
+
+    function updateAssetUI() {
+      const a = ASSETS[state.asset] || ASSETS.CUSTOM;
+      const name = (state.ticker || a.label).replace(/^.*:/, '').toUpperCase();
+      $('assetPair').textContent = `${name}-USDC`;
+      $('assetBadge').textContent = `${state.maxLev}x ${state.hip3 ? 'HIP-3' : 'perp'}`;
+      document.querySelectorAll('.unitLbl').forEach((el) => { el.textContent = state.unit; });
+      document.querySelectorAll('.maxLevLbl').forEach((el) => { el.textContent = state.maxLev; });
+      $('assetNote').textContent = `Maintenance margin ${(mmr() * 100).toFixed(2)}% · fees ${(feeRate('taker') * 100).toFixed(3)}% taker / ${(feeRate('maker') * 100).toFixed(3)}% maker. Check max leverage on Hyperliquid: it can differ by asset and position size.`;
+
+      // Leverage slider follows the asset's max
+      const lev = $('sliderLeverage');
+      lev.max = state.maxLev;
+      if (state.leverage > state.maxLev) state.leverage = state.maxLev;
+      lev.value = state.leverage;
+      const maxBtn = $('levMaxBtn');
+      maxBtn.dataset.lev = state.maxLev;
+      maxBtn.textContent = `${state.maxLev}x`;
+      document.querySelectorAll('.lev-preset').forEach((b) => { b.style.display = b !== maxBtn && +b.dataset.lev >= state.maxLev ? 'none' : ''; });
+
+      // SL/TP sliders cover 20%-300% of the price
+      for (const [id, val] of [['sliderSL', state.slPrice], ['sliderTP', state.tpPrice]]) {
+        const el = $(id);
+        el.min = +(state.spot * 0.2).toPrecision(4);
+        el.max = +(state.spot * 3).toPrecision(4);
+        el.step = +(state.spot / 2000).toPrecision(2);
+        el.value = val;
+      }
+
+      // Quick limit buttons: silver's support levels, otherwise -4% / -11% / -19%
+      const limits = a.limits || [0.96, 0.89, 0.81].map((r) => +(state.spot * r).toPrecision(5));
+      document.querySelectorAll('.limit-quick').forEach((b, i) => {
+        b.dataset.limit = limits[i];
+        b.textContent = `$${Number(limits[i]).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+      });
+    }
+
+    function updateUI() {
+      updateAssetUI();
+      const entry = getEntryPrice();
+      const margin = getMargin();
+      const isLong = state.direction === 'long';
+      const mBase = computeMetrics(entry);
+      const mTP = computeMetrics(state.tpPrice);
+      const mSL = computeMetrics(state.slPrice);
+
+      // ---- Setup warnings ----
+      const warnings = [];
+      if (state.margin > state.wallet) {
+        warnings.push(warnBox('amber', `Your margin (${fmtUSD(state.margin)}) is bigger than your wallet, so the simulator uses ${fmtUSD(margin)}.`));
+      }
+      if (isMarketableLimit()) {
+        warnings.push(warnBox('amber', `A limit ${isLong ? 'buy above' : 'sell below'} the current price ($${state.spot.toFixed(2)}) fills <strong>immediately</strong> at market, so it pays the taker fee. To wait for a dip, set the limit ${isLong ? 'below' : 'above'} $${state.spot.toFixed(2)}.`));
+      }
+      if (state.useSL && !mBase.slOnRightSide) {
+        warnings.push(warnBox('red', `Your Stop Loss ($${state.slPrice.toFixed(2)}) is on the wrong side. For a ${isLong ? 'long it must be BELOW' : 'short it must be ABOVE'} your entry ($${entry.toFixed(2)}). It is being ignored.`));
+      }
+      if (state.useTP && !mBase.tpOnRightSide) {
+        warnings.push(warnBox('red', `Your Take Profit ($${state.tpPrice.toFixed(2)}) is on the wrong side. For a ${isLong ? 'long it must be ABOVE' : 'short it must be BELOW'} your entry ($${entry.toFixed(2)}). It is being ignored.`));
+      }
+      if (mBase.fundingWipedOut) {
+        warnings.push(warnBox('red', `At ${fmtPct(state.fundingApr)} funding for ${state.holdMonths} months, funding payments alone eat your margin down to the liquidation level. Shorten the hold, lower leverage or add margin.`));
+      }
+      const warnEl = $('setupWarnings');
+      warnEl.innerHTML = warnings.join('');
+      warnEl.classList.toggle('hidden', warnings.length === 0);
+
+      $('walletHint').textContent = state.marginMode === 'isolated'
+        ? 'Isolated: only the margin can be lost. The rest of the wallet is safe.'
+        : 'Cross: the WHOLE wallet backs this trade, so a liquidation can take all of it.';
+
+      // ---- Market vs Limit ----
+      const posSize = margin * state.leverage;
+      const feeSaved = posSize * (feeRate('taker') - feeRate('maker')); // only the opening side differs
+      $('feeSavingsBadge').textContent = state.orderType === 'limit' && !isMarketableLimit()
+        ? `Saving ${fmtUSD(feeSaved)} vs Market`
+        : `Limit saves ${fmtUSD(feeSaved)}`;
+
+      const takerPct = (feeRate('taker') * 100).toFixed(3);
+      const makerPct = (feeRate('maker') * 100).toFixed(3);
+      $('labelGrowthRates').textContent = `${takerPct}% / ${makerPct}%`;
+
+      const explainEl = $('orderTypeExplain');
+      const limitBox = $('limitPriceBox');
+      if (state.orderType === 'market') {
+        limitBox.classList.add('hidden');
+        explainEl.innerHTML = `<span class="text-white font-semibold">Immediate Execution:</span> Fills right now at the market price (~$${state.spot.toFixed(2)}). Taker fee (<span class="font-mono text-hlAmber">${takerPct}%</span>) to open + potential spread/slippage.`;
+      } else {
+        limitBox.classList.remove('hidden');
+        explainEl.innerHTML = `<span class="text-hlTeal font-semibold">Patient Execution:</span> Only fills if the price reaches <span class="font-mono text-white">$${state.limitEntry.toFixed(2)}</span>. Maker fee (<span class="font-mono text-hlTeal">${makerPct}%</span>) to open, no slippage, but it may never fill. Closing via SL/TP still pays the taker fee.`;
+      }
+
+      // ---- Labels ----
+      $('labelLeverage').textContent = `${state.leverage}x`;
+      $('labelMonths').textContent = `${state.holdMonths} ${state.holdMonths === 1 ? 'Month' : 'Months'}`;
+      const fundLabel = $('labelFunding');
+      fundLabel.textContent = `${state.fundingApr >= 0 ? '+' : ''}${state.fundingApr.toFixed(1)}% / yr`;
+      fundLabel.className = `font-mono text-xs font-semibold ${mBase.fundingCashflow > 0 ? 'text-hlTeal' : mBase.fundingCashflow < 0 ? 'text-hlAmber' : 'text-hlMuted'}`;
+
+      // ---- SL vs liquidation warning (day 1 vs end of hold) ----
+      const slWarn = $('slLiqWarning');
+      const slWorse = (liq) => isLong ? state.slPrice <= liq : state.slPrice >= liq;
+      slWarn.classList.add('hidden');
+      slWarn.innerHTML = '';
+      if (state.useSL && mBase.slOnRightSide && !mBase.fundingWipedOut) {
+        if (slWorse(mBase.liqNow)) {
+          slWarn.className = 'rounded-lg border border-hlRed/50 bg-hlRed/15 px-3 py-2 text-[11px] font-medium text-hlRed';
+          slWarn.innerHTML = `<strong>Warning:</strong> Your Stop Loss ($${state.slPrice.toFixed(2)}) is past your liquidation price ($${mBase.liqNow.toFixed(2)}). You would be liquidated <em>before</em> the Stop Loss ever triggers.`;
+        } else if (slWorse(mBase.liqEnd)) {
+          const t = monthLiqReaches(state.slPrice);
+          slWarn.className = 'rounded-lg border border-hlAmber/50 bg-hlAmber/10 px-3 py-2 text-[11px] font-medium text-hlAmber';
+          slWarn.innerHTML = `<strong>Heads up:</strong> Your Stop Loss is safe today, but funding payments move your liquidation price to $${mBase.liqEnd.toFixed(2)} by the end of the hold${t !== null ? ` (it passes your SL after about ${t.toFixed(1)} months)` : ''}. After that, liquidation hits first. Add margin or move the SL to keep it useful. The table assumes the worst case.`;
+        }
+        slWarn.classList.toggle('hidden', slWarn.innerHTML === '');
+      }
+
+      // ---- SL / TP numbers ----
+      $('labelSLLoss').textContent = !state.useSL ? 'Disabled'
+        : !mBase.slOnRightSide ? 'Wrong side of entry'
+        : `${fmtUSD(mSL.netPnl, true)} (${fmtPct(mSL.roiPct)})${mSL.isLiquidated ? ' LIQ' : ''}`;
+      $('labelTPGain').textContent = !state.useTP ? 'Disabled'
+        : !mBase.tpOnRightSide ? 'Wrong side of entry'
+        : `${fmtUSD(mTP.netPnl, true)} (${fmtPct(mTP.roiPct)})`;
+
+      let rrText = 'N/A';
+      if (state.useSL && state.useTP && mBase.slOnRightSide && mBase.tpOnRightSide && mSL.netPnl < 0 && mTP.netPnl > 0) {
+        rrText = `${Math.abs(mTP.netPnl / mSL.netPnl).toFixed(2)} : 1`;
+      }
+      $('rrBadge').textContent = `R:R ${rrText}`;
+      $('kpiRR').textContent = rrText;
+      $('kpiTPSub').textContent = state.useTP && mBase.tpOnRightSide
+        ? `TP ${fmtPct(mTP.roiPct)} ROI`
+        : 'Set a valid TP to calculate';
+
+      // ---- KPI cards ----
+      $('kpiPosition').textContent = `$${mBase.positionSize.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+      $('kpiOunces').textContent = `${mBase.ounces < 10 ? mBase.ounces.toFixed(4) : mBase.ounces.toFixed(1)} ${state.unit}`;
+      $('kpiLevText').textContent = `${state.leverage}x`;
+
+      const liqNowPct = ((mBase.liqNow - entry) / entry) * 100;
+      if (mBase.liqNow <= 0.01 && isLong) {
+        $('kpiLiqPrice').textContent = 'None';
+        $('kpiLiqPct').textContent = 'Price would have to go to ~$0';
+      } else {
+        $('kpiLiqPrice').textContent = `$${mBase.liqNow.toFixed(2)}`;
+        $('kpiLiqPct').textContent = `${fmtPct(liqNowPct)} away from entry`;
+      }
+      $('kpiLiqEnd').textContent = mBase.fundingWipedOut
+        ? `After ${state.holdMonths} mo: funding wipes the margin`
+        : Math.abs(mBase.liqEnd - mBase.liqNow) > 0.005
+          ? `After ${state.holdMonths} mo of funding: $${mBase.liqEnd.toFixed(2)}`
+          : '';
+
+      const totalDrag = mBase.fundingCashflow - mBase.totalFees;
+      $('kpiFees').textContent = fmtUSD(totalDrag, true);
+      $('kpiFees').className = `mt-1 font-mono text-xl font-bold ${totalDrag >= 0 ? 'text-hlTeal' : 'text-hlRed'}`;
+      $('kpiFeesDetail').textContent = `Fees ${fmtUSD(-mBase.totalFees, true)} · Fund ${fmtUSD(mBase.fundingCashflow, true)}`;
+
+      // ---- Margin vs position bars ----
+      const marginPct = Math.max(4, Math.min(100, (1 / state.leverage) * 100));
+      $('entryBadge').textContent = `${state.orderType === 'market' || isMarketableLimit() ? 'Market' : 'Limit'} Entry: $${entry.toFixed(2)}`;
+      $('barMarginText').textContent = fmtUSD(margin);
+      $('barPosText').textContent = fmtUSD(mBase.positionSize);
+      $('barMarginFill').style.width = `${marginPct}%`;
+      $('barPosOwn').style.width = `${marginPct}%`;
+      const borrowedEl = $('barPosBorrowed');
+      if (state.leverage === 1) {
+        borrowedEl.style.display = 'none';
+      } else {
+        borrowedEl.style.display = 'flex';
+        borrowedEl.textContent = `Borrowed Exposure (${fmtUSD(mBase.positionSize - margin)})`;
+      }
+
+      // ---- Risk ruler (range grows to fit your levels) ----
+      const levels = [entry, state.spot, mBase.liqNow, mBase.liqEnd];
+      if (state.useSL) levels.push(state.slPrice);
+      if (state.useTP) levels.push(state.tpPrice);
+      const valid = levels.filter((p) => Number.isFinite(p) && p > 0);
+      const span = Math.max(...valid, entry * 1.6) - Math.min(...valid, entry * 0.7);
+      const nice = 10 ** Math.floor(Math.log10(span / 8)) * 5;
+      const lo = Math.max(0, Math.floor(Math.min(entry * 0.7, ...valid.map((p) => p * 0.97)) / nice) * nice);
+      const hi = Math.ceil(Math.max(entry * 1.6, ...valid.map((p) => p * 1.03)) / nice) * nice;
+      const toPct = (p) => Math.max(0, Math.min(100, ((p - lo) / (hi - lo)) * 100));
+      $('rulerRangeLabel').textContent = `$${lo.toLocaleString()} – $${hi.toLocaleString()}`;
+
+      const goal = state.spot * (isLong ? 1.5 : 0.5);
+      document.querySelectorAll('.ruler-level').forEach((el) => {
+        const key = el.dataset.price;
+        const p = key === 'spot' ? state.spot : key === 'goal' ? goal : parseFloat(key);
+        el.style.left = `${toPct(p)}%`;
+        const hideSilver = el.classList.contains('silver-level') && !ASSETS[state.asset].levels;
+        el.style.display = hideSilver || p < lo || p > hi ? 'none' : '';
+      });
+      $('rulerSpotText').textContent = `$${state.spot.toFixed(2)}`;
+      $('rulerGoalText').textContent = `$${goal.toFixed(2)}`;
+      $('rulerGoalText').nextElementSibling.textContent = isLong ? '+50% Goal' : '-50% Goal';
+      $('rulerSpotTick').style.left = `${toPct(state.spot)}%`;
+
+      const showLiq = !mBase.fundingWipedOut && mBase.liqNow > 0.01;
+      $('markerLiq').style.display = showLiq ? 'block' : 'none';
+      $('markerLiq').style.left = `${toPct(mBase.liqNow)}%`;
+      $('rulerLiqVal').textContent = mBase.liqNow.toFixed(2);
+      $('markerEntry').style.left = `${toPct(entry)}%`;
+      $('rulerEntryVal').textContent = entry.toFixed(2);
+
+      const mSLMarker = $('markerSL');
+      mSLMarker.style.display = state.useSL ? 'block' : 'none';
+      mSLMarker.style.left = `${toPct(state.slPrice)}%`;
+      $('rulerSLVal').textContent = state.slPrice.toFixed(2);
+
+      const mTPMarker = $('markerTP');
+      mTPMarker.style.display = state.useTP ? 'block' : 'none';
+      mTPMarker.style.left = `${toPct(state.tpPrice)}%`;
+      $('rulerTPVal').textContent = state.tpPrice.toFixed(2);
+
+      const zoneEl = $('rulerZone');
+      const entryPos = toPct(entry), tpPos = toPct(state.useTP ? state.tpPrice : entry);
+      zoneEl.style.left = `${Math.min(entryPos, tpPos)}%`;
+      zoneEl.style.width = `${Math.abs(tpPos - entryPos)}%`;
+
+      // ---- Leverage preset highlight ----
+      document.querySelectorAll('.lev-preset').forEach((btn) => {
+        const val = parseInt(btn.dataset.lev, 10);
+        btn.className = val === state.leverage
+          ? (val === 25 ? 'lev-preset rounded border border-hlRed/60 bg-hlRed/20 py-1 font-mono text-[11px] font-bold text-hlRed'
+                        : 'lev-preset rounded border border-hlTeal/60 bg-hlTeal/20 py-1 font-mono text-[11px] font-bold text-hlTeal')
+          : 'lev-preset rounded border border-hlBorder bg-hlBg py-1 font-mono text-[11px] text-hlMuted hover:border-hlTeal hover:text-hlTeal';
+      });
+
+      $('glossSpot').textContent = state.spot.toFixed(2);
+
+      renderScenarioTable(entry);
+      renderTimeline(entry);
+      updateChart(entry);
+    }
+
+    // Month-by-month view of funding, fees, margin left and the moving liquidation price
+    let timeChartInstance = null;
+    function renderTimeline(entry) {
+      const m = computeMetrics(entry);
+      const isLong = state.direction === 'long';
+      const closeFeeAtEntry = m.positionSize * feeRate('taker');
+      const rows = [];
+      for (let mo = 0; mo <= state.holdMonths; mo++) {
+        const funding = m.fundingPerMonth * mo;               // negative = you paid
+        const fees = m.openFee + closeFeeAtEntry;              // open + close (if you closed that month)
+        const marginLeft = m.equityAtEntry + funding;          // what's left backing the position
+        const liq = marginLeft <= mmr() * m.positionSize ? null : liqPriceFor(state.direction, entry, m.ounces, marginLeft);
+        const paid = fees - funding;                           // total cost so far (positive = cost)
+        const breakEven = isLong ? entry + paid / m.ounces : entry - paid / m.ounces;
+        rows.push({ mo, funding, fees, paid, marginLeft, liq, breakEven });
+      }
+
+      const last = rows[rows.length - 1];
+      const perMonth = -m.fundingPerMonth;
+      $('timeSummary').textContent = perMonth > 0
+        ? `Funding costs you about ${fmtUSD(perMonth)} a month (${fmtUSD(perMonth / 30)} a day) on your ${fmtUSD(m.positionSize)} position. After ${state.holdMonths} months you've paid ${fmtUSD(last.paid)} in fees and funding, which is ${(last.paid / m.margin * 100).toFixed(0)}% of your margin.`
+        : perMonth < 0
+          ? `At this funding rate you get paid about ${fmtUSD(-perMonth)} a month. After ${state.holdMonths} months you're ${fmtUSD(-last.paid)} ${last.paid > 0 ? 'behind' : 'ahead'} after fees.`
+          : `With 0% funding you only pay trading fees: ${fmtUSD(last.fees)} to open and close.`;
+
+      $('timeTableBody').innerHTML = rows.map((r) => `
+        <tr>
+          <td class="px-3 py-2 font-sans text-white">${r.mo === 0 ? 'Day 1' : r.mo}</td>
+          <td class="px-3 py-2 text-right ${r.funding < 0 ? 'text-hlAmber' : r.funding > 0 ? 'text-hlTeal' : 'text-hlMuted'}">${fmtUSD(r.funding, true)}</td>
+          <td class="px-3 py-2 text-right text-hlAmber">${fmtUSD(-r.fees, true)}</td>
+          <td class="px-3 py-2 text-right text-white">${fmtUSD(Math.max(0, r.marginLeft))}</td>
+          <td class="px-3 py-2 text-right ${r.liq === null ? 'text-hlRed font-semibold' : 'text-hlAmber'}">${r.liq === null ? 'LIQUIDATED' : '$' + r.liq.toFixed(2)}</td>
+          <td class="px-3 py-2 text-right text-slate-200">$${r.breakEven.toFixed(2)}</td>
+        </tr>`).join('');
+
+      const labels = rows.map((r) => (r.mo === 0 ? 'Day 1' : `M${r.mo}`));
+      const paidData = rows.map((r) => Number(r.paid.toFixed(2)));
+      const marginData = rows.map((r) => Number(Math.max(0, r.marginLeft).toFixed(2)));
+      const liqData = rows.map((r) => (r.liq === null ? null : Number(r.liq.toFixed(2))));
+      const slLine = state.useSL ? rows.map(() => state.slPrice) : rows.map(() => null);
+
+      if (timeChartInstance) {
+        timeChartInstance.data.labels = labels;
+        timeChartInstance.data.datasets[0].data = paidData;
+        timeChartInstance.data.datasets[1].data = marginData;
+        timeChartInstance.data.datasets[2].data = liqData;
+        timeChartInstance.data.datasets[3].data = slLine;
+        timeChartInstance.update('none');
+        return;
+      }
+      timeChartInstance = new Chart($('timeChart').getContext('2d'), {
+        data: {
+          labels,
+          datasets: [
+            { type: 'bar', label: 'Fees + funding paid', data: paidData, backgroundColor: 'rgba(239, 68, 68, 0.55)', yAxisID: 'y', order: 3 },
+            { type: 'line', label: 'Margin left', data: marginData, borderColor: '#50d2c1', borderWidth: 2.5, pointRadius: 2, yAxisID: 'y', order: 1 },
+            { type: 'line', label: 'Liquidation price', data: liqData, borderColor: '#f59e0b', borderDash: [5, 4], borderWidth: 2, pointRadius: 2, yAxisID: 'y1', order: 0 },
+            { type: 'line', label: 'Your stop loss', data: slLine, borderColor: 'rgba(239, 68, 68, 0.8)', borderDash: [2, 3], borderWidth: 1.2, pointRadius: 0, yAxisID: 'y1', order: 0 },
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#13171c', borderColor: '#212b36', borderWidth: 1, titleColor: '#e2e8f0', bodyColor: '#e2e8f0',
+              callbacks: {
+                label: (ctx) => ctx.parsed.y === null ? null
+                  : ctx.dataset.yAxisID === 'y1' ? `${ctx.dataset.label}: $${ctx.parsed.y.toFixed(2)}`
+                  : `${ctx.dataset.label}: ${fmtUSD(ctx.parsed.y)}`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { color: 'rgba(33, 43, 54, 0.6)' }, ticks: { color: '#8492a6', font: { family: 'JetBrains Mono', size: 10 } } },
+            y: {
+              position: 'left', beginAtZero: true,
+              title: { display: true, text: 'US dollars', color: '#8492a6', font: { size: 10 } },
+              grid: { color: 'rgba(33, 43, 54, 0.6)' },
+              ticks: { color: '#8492a6', font: { family: 'JetBrains Mono', size: 10 }, callback: (v) => `$${v.toLocaleString()}` }
+            },
+            y1: {
+              position: 'right', grace: '5%',
+              title: { display: true, text: 'Asset price', color: '#f59e0b', font: { size: 10 } },
+              grid: { drawOnChartArea: false },
+              ticks: { color: '#f59e0b', font: { family: 'JetBrains Mono', size: 10 }, callback: (v) => `$${Number(v).toFixed(2)}` }
+            }
+          }
+        }
+      });
+    }
+
+    function renderScenarioTable(entry) {
+      const isLong = state.direction === 'long';
+      const up = (pct) => entry * (1 + pct);
+      const scenarios = isLong
+        ? [{ label: 'Crash (-20%)', price: up(-0.20) }]
+        : [{ label: 'Spike (+20%)', price: up(0.20) }];
+      if (state.useSL) scenarios.push({ label: 'Stop Loss Hit (SL)', price: state.slPrice, highlight: 'sl' });
+      scenarios.push({ label: 'Flat (0% Move)', price: entry });
+      if (isLong) {
+        scenarios.push(
+          { label: '+15% Rally', price: up(0.15) },
+          { label: '+30% Rally', price: up(0.30) },
+          { label: '+50% Target', price: up(0.50) },
+        );
+      } else {
+        scenarios.push(
+          { label: '-15% Drop', price: up(-0.15) },
+          { label: '-30% Drop', price: up(-0.30) },
+          { label: '-50% Target', price: up(-0.50) },
+        );
+      }
+      if (state.useTP) scenarios.push({ label: 'Take Profit Hit (TP)', price: state.tpPrice, highlight: 'tp' });
+
+      $('scenarioTableBody').innerHTML = scenarios.map((sc) => {
+        const res = computeMetrics(sc.price);
+        const pctMove = ((sc.price - entry) / entry) * 100;
+        const feesAndFund = res.isLiquidated ? null : res.fundingCashflow - res.totalFees;
+
+        let badgeClass = 'bg-hlTeal/15 text-hlTeal border-hlTeal/30';
+        let badgeText = 'Profit';
+        if (res.isLiquidated) {
+          badgeClass = 'bg-hlRed/20 text-hlRed border-hlRed/40';
+          badgeText = sc.highlight === 'sl' ? 'LIQUIDATED (SL too far)' : 'LIQUIDATED';
+        } else if (res.exitReason === 'sl') {
+          badgeClass = 'bg-hlRed/15 text-hlRed border-hlRed/30';
+          badgeText = sc.highlight === 'sl' ? 'SL Hit' : 'Closed by SL';
+        } else if (res.exitReason === 'tp') {
+          badgeClass = 'bg-hlTeal/25 text-hlTeal border-hlTeal/50';
+          badgeText = sc.highlight === 'tp' ? 'TP Hit' : 'Closed by TP';
+        } else if (res.netPnl < 0) {
+          badgeClass = 'bg-hlAmber/15 text-hlAmber border-hlAmber/30';
+          badgeText = 'Loss';
+        }
+
+        const pnlColor = res.netPnl < 0 ? 'text-hlRed' : res.netPnl > 0 ? 'text-hlTeal' : 'text-hlMuted';
+        const rowBg = sc.highlight === 'sl' ? 'bg-hlRed/5' : sc.highlight === 'tp' ? 'bg-hlTeal/5' : '';
+        const priceCell = res.fillPrice !== sc.price && !res.isLiquidated
+          ? `$${sc.price.toFixed(2)}<div class="text-[10px] text-hlMuted">exit $${res.fillPrice.toFixed(2)}</div>`
+          : `$${sc.price.toFixed(2)}`;
+        const moveColor = (isLong ? pctMove >= 0 : pctMove <= 0) ? 'text-hlTeal' : 'text-hlRed';
+
+        return `
+          <tr class="transition hover:bg-hlPanelLight/60 ${rowBg}">
+            <td class="px-4 py-2.5 font-sans font-medium text-white">${sc.label}</td>
+            <td class="px-3 py-2.5 text-right text-slate-200">${priceCell}</td>
+            <td class="px-3 py-2.5 text-right ${moveColor}">${fmtPct(pctMove)}</td>
+            <td class="px-3 py-2.5 text-right ${feesAndFund === null ? 'text-hlMuted' : feesAndFund >= 0 ? 'text-hlTeal' : 'text-hlAmber'}">${feesAndFund === null ? '—' : fmtUSD(feesAndFund, true)}</td>
+            <td class="px-3 py-2.5 text-right font-semibold ${pnlColor}">${fmtUSD(res.netPnl, true)}</td>
+            <td class="px-3 py-2.5 text-right font-semibold ${pnlColor}">${fmtPct(res.roiPct, 0)}</td>
+            <td class="px-4 py-2.5 text-center">
+              <span class="inline-block whitespace-nowrap rounded-full border px-2 py-0.5 font-sans text-[10px] font-semibold ${badgeClass}">${badgeText}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function updateChart(entry) {
+      const levels = [entry, state.useSL ? state.slPrice : entry, state.useTP ? state.tpPrice : entry];
+      const xMin = Math.max(1, Math.floor(Math.min(entry * 0.7, ...levels) - 2));
+      const xMax = Math.ceil(Math.max(entry * 1.6, ...levels) + 2);
+      const step = (xMax - xMin) / 240;
+
+      const userCurve = [];
+      const ref25xCurve = [];
+      for (let p = xMin; p <= xMax + 1e-9; p += step) {
+        const price = Number(p.toFixed(4));
+        userCurve.push({ x: price, y: Number(computeMetrics(price).netPnl.toFixed(2)) });
+        // 25x reference: same margin, no SL/TP, to show the raw risk
+        ref25xCurve.push({ x: price, y: Number(computeMetrics(price, { leverage: state.maxLev }, { applyExits: false }).netPnl.toFixed(2)) });
+      }
+
+      $('chartLegendLev').textContent = `Your ${state.leverage}x`;
+
+      if (pnlChartInstance) {
+        pnlChartInstance.data.datasets[0].label = `Your ${state.leverage}x Net P&L`;
+        pnlChartInstance.data.datasets[0].data = userCurve;
+        pnlChartInstance.data.datasets[1].data = ref25xCurve;
+        pnlChartInstance.options.scales.x.min = xMin;
+        pnlChartInstance.options.scales.x.max = xMax;
+        pnlChartInstance.update('none');
+        return;
+      }
+
+      pnlChartInstance = new Chart($('pnlChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: `Your ${state.leverage}x Net P&L`,
+              data: userCurve,
+              borderColor: '#50d2c1',
+              backgroundColor: 'rgba(80, 210, 193, 0.1)',
+              borderWidth: 2.5,
+              pointRadius: 0,
+              pointHoverRadius: 5,
+              tension: 0,
+              fill: true,
+            },
+            {
+              label: 'Max-leverage ref (no SL/TP)',
+              data: ref25xCurve,
+              borderColor: '#ef4444',
+              borderWidth: 1.8,
+              borderDash: [5, 5],
+              pointRadius: 0,
+              pointHoverRadius: 4,
+              tension: 0,
+              fill: false,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          parsing: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#13171c',
+              borderColor: '#212b36',
+              borderWidth: 1,
+              titleColor: '#e2e8f0',
+              bodyColor: '#e2e8f0',
+              callbacks: {
+                title: (items) => items.length ? `${state.unit === 'oz' ? ASSETS[state.asset].label : state.unit} at $${items[0].parsed.x.toFixed(2)}` : '',
+                label: (ctx) => `${ctx.dataset.label}: ${fmtUSD(ctx.parsed.y, true)}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              min: xMin,
+              max: xMax,
+              grid: { color: 'rgba(33, 43, 54, 0.6)' },
+              ticks: { color: '#8492a6', maxTicksLimit: 11, font: { family: 'JetBrains Mono', size: 10 }, callback: (v) => `$${v}` }
+            },
+            y: {
+              grid: {
+                color: (ctx) => ctx.tick && ctx.tick.value === 0 ? '#94a3b8' : 'rgba(33, 43, 54, 0.6)',
+                lineWidth: (ctx) => ctx.tick && ctx.tick.value === 0 ? 1.5 : 1
+              },
+              ticks: {
+                color: '#8492a6',
+                font: { family: 'JetBrains Mono', size: 10 },
+                callback: (val) => `$${val.toLocaleString()}`
+              }
+            }
+          }
+        },
+        plugins: [vLinePlugin]
+      });
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    const stylePair = (active, inactive, activeClass) => {
+      active.className = `rounded-md py-1.5 text-xs font-semibold transition border ${activeClass}`;
+      inactive.className = 'rounded-md py-1.5 text-xs font-semibold transition text-hlMuted hover:text-white border border-transparent';
+    };
+
+    function setMarginMode(mode) {
+      state.marginMode = mode;
+      if (mode === 'isolated') stylePair(btnIsolated, btnCross, 'bg-hlTeal/20 text-hlTeal border-hlTeal/40');
+      else stylePair(btnCross, btnIsolated, 'bg-hlAmber/20 text-hlAmber border-hlAmber/40');
+    }
+    function setDirection(dir) {
+      state.direction = dir;
+      btnLong.className = `rounded-md py-1.5 text-xs font-bold transition ${dir === 'long' ? 'bg-hlTeal text-hlBg' : 'text-hlMuted hover:text-white'}`;
+      btnShort.className = `rounded-md py-1.5 text-xs font-bold transition ${dir === 'short' ? 'bg-hlRed text-white' : 'text-hlMuted hover:text-white'}`;
+    }
+    function setOrderType(type) {
+      state.orderType = type;
+      if (type === 'market') stylePair(btnMarket, btnLimit, 'bg-hlPanelLight text-white border-hlTeal/40');
+      else stylePair(btnLimit, btnMarket, 'bg-hlTeal/20 text-hlTeal border-hlTeal/40');
+    }
+    function syncSLTPInputs() {
+      $('inputSL').value = state.slPrice.toFixed(2);
+      $('sliderSL').value = state.slPrice;
+      $('inputTP').value = state.tpPrice.toFixed(2);
+      $('sliderTP').value = state.tpPrice;
+    }
+
+    btnIsolated.addEventListener('click', () => { setMarginMode('isolated'); updateUI(); });
+    btnCross.addEventListener('click', () => { setMarginMode('cross'); updateUI(); });
+
+    // Switching direction mirrors SL/TP to the correct side of the entry
+    function switchDirection(dir) {
+      if (dir === state.direction) return;
+      setDirection(dir);
+      const entry = getEntryPrice();
+      const slDist = Math.abs(entry - state.slPrice) || entry * 0.08;
+      const tpDist = Math.abs(state.tpPrice - entry) || entry * 0.25;
+      if (dir === 'long') {
+        state.slPrice = Number((entry - slDist).toFixed(2));
+        state.tpPrice = Number((entry + tpDist).toFixed(2));
+      } else {
+        state.slPrice = Number((entry + slDist).toFixed(2));
+        state.tpPrice = Number(Math.max(1, entry - Math.min(tpDist, entry * 0.6)).toFixed(2));
+      }
+      syncSLTPInputs();
+      updateUI();
+    }
+    btnLong.addEventListener('click', () => switchDirection('long'));
+    btnShort.addEventListener('click', () => switchDirection('short'));
+
+    btnMarket.addEventListener('click', () => { setOrderType('market'); updateUI(); });
+    btnLimit.addEventListener('click', () => { setOrderType('limit'); updateUI(); });
+
+    $('inputSpot').addEventListener('input', (e) => {
+      state.spot = num(e.target.value, state.spot);
+      updateUI();
+    });
+    $('inputLimitEntry').addEventListener('input', (e) => {
+      state.limitEntry = num(e.target.value, state.limitEntry);
+      updateUI();
+    });
+    document.querySelectorAll('.limit-quick').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.limitEntry = parseFloat(btn.dataset.limit);
+        $('inputLimitEntry').value = state.limitEntry.toFixed(2);
+        updateUI();
+      });
+    });
+
+    $('chkGrowthMode').addEventListener('change', (e) => { state.growthMode = e.target.checked; updateUI(); });
+
+    // Margin and wallet: never overwrite what the user is typing; clamping happens in the math
+    $('inputMargin').addEventListener('input', (e) => { state.margin = num(e.target.value, 10); updateUI(); });
+    $('inputWallet').addEventListener('input', (e) => { state.wallet = num(e.target.value, 10); updateUI(); });
+
+    $('sliderLeverage').addEventListener('input', (e) => { state.leverage = parseInt(e.target.value, 10); updateUI(); });
+    document.querySelectorAll('.lev-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.leverage = parseInt(btn.dataset.lev, 10);
+        $('sliderLeverage').value = state.leverage;
+        updateUI();
+      });
+    });
+    $('sliderMonths').addEventListener('input', (e) => { state.holdMonths = parseInt(e.target.value, 10); updateUI(); });
+    $('sliderFunding').addEventListener('input', (e) => { state.fundingApr = parseFloat(e.target.value); updateUI(); });
+
+    // SL & TP
+    $('chkSL').addEventListener('change', (e) => { state.useSL = e.target.checked; updateUI(); });
+    $('inputSL').addEventListener('input', (e) => {
+      state.slPrice = num(e.target.value, state.slPrice);
+      $('sliderSL').value = state.slPrice;
+      updateUI();
+    });
+    $('sliderSL').addEventListener('input', (e) => {
+      state.slPrice = parseFloat(e.target.value);
+      $('inputSL').value = state.slPrice.toFixed(2);
+      updateUI();
+    });
+    $('chkTP').addEventListener('change', (e) => { state.useTP = e.target.checked; updateUI(); });
+    $('inputTP').addEventListener('input', (e) => {
+      state.tpPrice = num(e.target.value, state.tpPrice);
+      $('sliderTP').value = state.tpPrice;
+      updateUI();
+    });
+    $('sliderTP').addEventListener('input', (e) => {
+      state.tpPrice = parseFloat(e.target.value);
+      $('inputTP').value = state.tpPrice.toFixed(2);
+      updateUI();
+    });
+
+    // Presets (all are long, isolated, normal fees)
+    const presets = {
+      // limit / sl / tp are multiples of the current Mark price (for silver at $43.25 they match the original levels)
+      thesis2027: { orderType: 'limit', limit: 0.96, margin: 1000, wallet: 1000, leverage: 6, holdMonths: 6, fundingApr: 8, useSL: true, sl: 0.867, useTP: true, tp: 1.5 },
+      scalp25x:   { orderType: 'market', margin: 1000, wallet: 1000, leverage: 'max', holdMonths: 1, fundingApr: 8, useSL: true, sl: 0.988, useTP: true, tp: 1.10 },
+      chopBleed:  { orderType: 'market', margin: 1000, wallet: 1000, leverage: 6, holdMonths: 12, fundingApr: 8, useSL: true, sl: 0.913, useTP: false, tp: 1.5 },
+      safeSwing:  { orderType: 'limit', limit: 0.89, margin: 1000, wallet: 1000, leverage: 3, holdMonths: 12, fundingApr: 8, useSL: true, sl: 0.775, useTP: true, tp: 1.5 },
+    };
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = presets[btn.dataset.preset];
+        if (!p) return;
+        const { limit, sl, tp, ...rest } = p;
+        Object.assign(state, rest, { direction: 'long', marginMode: 'isolated' });
+        if (state.leverage === 'max') state.leverage = state.maxLev;
+        state.leverage = Math.min(state.leverage, state.maxLev);
+        const r = (x) => +(state.spot * x).toPrecision(5);
+        if (limit) state.limitEntry = r(limit);
+        state.slPrice = r(sl);
+        state.tpPrice = r(tp);
+        if (btn.dataset.preset === 'scalp25x') {
+          // At max leverage the stop must sit inside the liquidation price: put it halfway there
+          state.useSL = true; syncAllInputs();
+          const m = computeMetrics(state.spot);
+          state.slPrice = +(m.entry - (m.entry - Math.max(m.liqNow, m.liqEnd)) * 0.5).toPrecision(5);
+        }
+        syncAllInputs();
+        updateUI();
+      });
+    });
+
+    function syncAllInputs() {
+        setDirection(state.direction);
+        setMarginMode(state.marginMode);
+        setOrderType(state.orderType);
+        $('inputSpot').value = state.spot;
+        $('selAsset').value = state.asset;
+        $('inputMaxLev').value = state.maxLev;
+        $('chkHip3').checked = state.hip3;
+        $('inputTicker').value = state.ticker;
+        $('chkGrowthMode').checked = state.growthMode;
+        $('inputMargin').value = state.margin;
+        $('inputWallet').value = state.wallet;
+        $('sliderLeverage').value = state.leverage;
+        $('sliderMonths').value = state.holdMonths;
+        $('sliderFunding').value = state.fundingApr;
+        $('inputLimitEntry').value = state.limitEntry.toFixed(2);
+        $('chkSL').checked = state.useSL;
+        $('chkTP').checked = state.useTP;
+        syncSLTPInputs();
+    }
+
+    // Collapsible Glossary
+    $('glossaryToggle').addEventListener('click', () => {
+      $('glossaryContent').classList.toggle('hidden');
+      $('glossaryChevron').classList.toggle('rotate-180');
+    });
+
+    // Asset picker
+    $('selAsset').innerHTML = Object.entries(ASSETS).map(([k, a]) => `<option value="${k}">${a.label}</option>`).join('');
+    function chooseAsset(key) {
+      const a = ASSETS[key] || ASSETS.CUSTOM;
+      const ratio = a.price / state.spot;          // keep SL / TP / limit at the same % distance
+      state.asset = key;
+      state.ticker = a.ticker;
+      state.maxLev = a.maxLev;
+      state.hip3 = a.hip3;
+      state.unit = a.unit;
+      state.spot = a.price;
+      state.slPrice = +(state.slPrice * ratio).toPrecision(5);
+      state.tpPrice = +(state.tpPrice * ratio).toPrecision(5);
+      state.limitEntry = +(state.limitEntry * ratio).toPrecision(5);
+      syncAllInputs();
+      updateUI();
+      if (typeof refreshLive === 'function' && state.ticker) refreshLive();
+    }
+    $('selAsset').addEventListener('change', (e) => chooseAsset(e.target.value));
+    $('inputMaxLev').addEventListener('input', (e) => {
+      const v = parseInt(e.target.value, 10);
+      if (v >= 1 && v <= 100) { state.maxLev = v; updateUI(); }
+    });
+    $('chkHip3').addEventListener('change', (e) => { state.hip3 = e.target.checked; updateUI(); });
+
+    // Remember inputs: survives a page update (claude.hot) and reopening the app (localStorage)
+    const STORE_KEY = 'silverSimState.v1';
+    const restore = (saved) => {
+      if (!saved || typeof saved !== 'object') return;
+      for (const k of Object.keys(state)) {
+        if (typeof saved[k] === typeof state[k]) state[k] = saved[k];
+      }
+    };
+    const origUpdateUI = updateUI;
+    updateUI = function () {
+      origUpdateUI();
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+    };
+    window.claude?.hot?.snapshot?.(() => ({ ...state }));
+    const boot = (hotData) => {
+      if (hotData && Object.keys(hotData).length) restore(hotData);
+      else { try { restore(JSON.parse(localStorage.getItem(STORE_KEY) || 'null')); } catch (e) {} }
+      syncAllInputs();
+      updateUI();
+    };
+    if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {});
+
+    // =========================================================================
+    // LIVE DATA: Hyperliquid public info API (no key). HIP-3 markets use "dex:COIN" tickers, e.g. xyz:SILVER.
+    //   metaAndAssetCtxs -> markPx, oraclePx, funding (hourly rate)
+    //   fundingHistory   -> hourly funding rates, averaged over 30 days
+    // =========================================================================
+    const HL_INFO = 'https://api.hyperliquid.xyz/info';
+    const live = { coin: null, fundNowApr: null, fund30Apr: null };
+    const hourlyToApr = (r) => r * 24 * 365 * 100;
+
+    async function hlInfo(body) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      try {
+        const res = await fetch(HL_INFO, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body), signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally { clearTimeout(timer); }
+    }
+
+    function setLiveStatus(text, isError = false) {
+      const el = $('liveStatus');
+      el.textContent = text;
+      el.className = `mt-2 text-[10px] leading-snug ${isError ? 'text-hlAmber' : 'text-hlMuted'}`;
+    }
+
+    function setFunding(apr) {
+      if (!Number.isFinite(apr)) return;
+      state.fundingApr = Math.max(-20, Math.min(30, Math.round(apr * 2) / 2)); // slider range and step
+      $('sliderFunding').value = state.fundingApr;
+      updateUI();
+    }
+
+    async function refreshLive() {
+      const btn = $('btnLive');
+      btn.disabled = true;
+      btn.textContent = 'Loading…';
+      setLiveStatus('Loading from Hyperliquid…');
+      try {
+        const ticker = state.ticker.trim();
+        if (!ticker) throw new Error('type a Hyperliquid ticker first');
+        const dex = ticker.includes(':') ? ticker.split(':')[0].toLowerCase() : '';
+        const coin = ticker.replace(/^.*:/, '').toUpperCase();
+        const [meta, ctxs] = await hlInfo(dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' });
+        const idx = meta.universe.findIndex((u) => String(u.name).replace(/^.*:/, '').toUpperCase() === coin);
+        if (idx < 0) throw new Error(`${ticker} not found on Hyperliquid`);
+        live.coin = meta.universe[idx].name;
+        const ml = parseInt(meta.universe[idx].maxLeverage, 10);
+        if (ml > 0) { state.maxLev = ml; $('inputMaxLev').value = ml; }
+        state.hip3 = !!dex; $('chkHip3').checked = state.hip3;
+        const ctx = ctxs[idx];
+        const mark = parseFloat(ctx.markPx);
+        const fundNow = parseFloat(ctx.funding);
+        if (!Number.isFinite(mark) || mark <= 0) throw new Error('No mark price');
+
+        // keep SL / TP / limit at the same % distance when the price moves a lot (e.g. after switching asset)
+        if (Math.abs(mark / state.spot - 1) > 0.2) {
+          const ratio = mark / state.spot;
+          state.slPrice = +(state.slPrice * ratio).toPrecision(5);
+          state.tpPrice = +(state.tpPrice * ratio).toPrecision(5);
+          state.limitEntry = +(state.limitEntry * ratio).toPrecision(5);
+          syncSLTPInputs();
+          $('inputLimitEntry').value = state.limitEntry;
+        }
+        state.spot = mark;
+        $('inputSpot').value = mark.toFixed(2);
+        live.fundNowApr = Number.isFinite(fundNow) ? hourlyToApr(fundNow) : null;
+        $('liveMark').textContent = `$${mark.toFixed(3)}`;
+        $('liveFundNow').textContent = live.fundNowApr === null ? '–' : `${fmtPct(live.fundNowApr)}/yr`;
+        $('liveGrid').classList.remove('hidden');
+        $('liveFundBtns').classList.remove('hidden');
+        updateUI();
+
+        // 30-day funding average (may need several pages: the API returns up to 500 rows per call)
+        try {
+          const start = Date.now() - 30 * 24 * 3600 * 1000;
+          let rows = [], from = start;
+          for (let page = 0; page < 3; page++) {
+            const batch = await hlInfo({ type: 'fundingHistory', coin: live.coin, startTime: from });
+            if (!Array.isArray(batch) || batch.length === 0) break;
+            rows = rows.concat(batch);
+            if (batch.length < 500) break;
+            from = batch[batch.length - 1].time + 1;
+          }
+          const rates = rows.map((r) => parseFloat(r.fundingRate)).filter(Number.isFinite);
+          live.fund30Apr = rates.length ? hourlyToApr(rates.reduce((a, b) => a + b, 0) / rates.length) : null;
+        } catch (e) { live.fund30Apr = null; }
+        $('liveFund30').textContent = live.fund30Apr === null ? '–' : `${fmtPct(live.fund30Apr)}/yr`;
+
+        const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        setLiveStatus(`Updated ${t} from Hyperliquid (${live.coin}). Mark price filled in. Funding changes every hour, so pick which rate to simulate with.`);
+      } catch (e) {
+        setLiveStatus(`Couldn't load live data (${e.name === 'AbortError' ? 'timed out' : e.message}). Type the Mark price and funding rate by hand.`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '↻ Refresh';
+      }
+    }
+
+    $('btnLive').addEventListener('click', refreshLive);
+    $('inputTicker').addEventListener('change', (e) => {
+      state.ticker = e.target.value.trim();
+      refreshLive();
+    });
+    $('btnUseFundNow').addEventListener('click', () => setFunding(live.fundNowApr));
+    $('btnUseFund30').addEventListener('click', () => setFunding(live.fund30Apr));
+    refreshLive();
+  </script>
+</body>
+</html>
