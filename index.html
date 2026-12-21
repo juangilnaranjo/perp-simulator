@@ -403,42 +403,6 @@
           </div>
         </div>
 
-        <!-- 2. Margin vs Leveraged Position Visual Bar -->
-        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
-          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-sm font-semibold text-white">Margin vs. Leveraged Position Breakdown</h3>
-              <p class="text-xs text-hlMuted">Profits, losses, trading fees, and funding apply to the <strong>Order Value</strong> (Margin × Leverage).</p>
-            </div>
-            <span id="entryBadge" class="rounded-full bg-hlBg px-2.5 py-1 font-mono text-[11px] font-semibold text-hlText border border-hlBorder">
-              Market Entry: $43.25
-            </span>
-          </div>
-          <div class="space-y-2.5">
-            <div>
-              <div class="mb-1 flex justify-between text-xs">
-                <span class="font-medium text-hlText">Your Cash Margin (Collateral)</span>
-                <span id="barMarginText" class="font-mono font-semibold text-hlTeal">$1,000.00</span>
-              </div>
-              <div class="h-5 w-full overflow-hidden rounded-lg bg-hlBg border border-hlBorder p-0.5">
-                <div id="barMarginFill" class="h-full rounded bg-hlTeal transition-all duration-200" style="width: 16.6%;"></div>
-              </div>
-            </div>
-            <div>
-              <div class="mb-1 flex justify-between text-xs">
-                <span class="font-medium text-hlText">Leveraged Position (Order Value)</span>
-                <span id="barPosText" class="font-mono font-semibold text-white">$6,000.00</span>
-              </div>
-              <div class="flex h-5 w-full overflow-hidden rounded-lg bg-hlBg border border-hlBorder p-0.5">
-                <div id="barPosOwn" class="h-full rounded-l bg-hlTeal/90 transition-all duration-200" style="width: 16.6%;"></div>
-                <div id="barPosBorrowed" class="flex h-full flex-1 items-center justify-center rounded-r bg-blue-500/25 border-l border-hlBg font-mono text-[10px] font-semibold text-blue-300">
-                  Borrowed Exposure ($5,000)
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <!-- 3. Technical Silver Price Ruler -->
         <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1050,21 +1014,6 @@
       $('kpiFees').textContent = fmtUSD(totalDrag, true);
       $('kpiFees').className = `mt-1 font-mono text-xl font-bold ${totalDrag >= 0 ? 'text-hlTeal' : 'text-hlRed'}`;
       $('kpiFeesDetail').textContent = `Fees ${fmtUSD(-mBase.totalFees, true)} · Fund ${fmtUSD(mBase.fundingCashflow, true)}`;
-
-      // ---- Margin vs position bars ----
-      const marginPct = Math.max(4, Math.min(100, (1 / state.leverage) * 100));
-      $('entryBadge').textContent = `${state.orderType === 'market' || isMarketableLimit() ? 'Market' : 'Limit'} Entry: $${entry.toFixed(2)}`;
-      $('barMarginText').textContent = fmtUSD(margin);
-      $('barPosText').textContent = fmtUSD(mBase.positionSize);
-      $('barMarginFill').style.width = `${marginPct}%`;
-      $('barPosOwn').style.width = `${marginPct}%`;
-      const borrowedEl = $('barPosBorrowed');
-      if (state.leverage === 1) {
-        borrowedEl.style.display = 'none';
-      } else {
-        borrowedEl.style.display = 'flex';
-        borrowedEl.textContent = `Borrowed Exposure (${fmtUSD(mBase.positionSize - margin)})`;
-      }
 
       // ---- Risk ruler (range grows to fit your levels) ----
       const levels = [entry, state.spot, mBase.liqNow, mBase.liqEnd];
