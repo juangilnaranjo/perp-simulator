@@ -403,6 +403,49 @@
           </div>
         </div>
 
+        <!-- 2b. Trade health metrics -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Trade Health Check</h3>
+              <p class="text-xs text-hlMuted">The numbers traders check before entering. Green = within common rules of thumb.</p>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-hlMuted">
+              Your win rate
+              <input id="inputWinRate" type="number" min="1" max="99" step="1" value="40"
+                class="w-14 rounded border border-hlBorder bg-hlBg px-1.5 py-1 text-right font-mono text-xs text-white focus:border-hlTeal focus:outline-none" />
+              %
+            </label>
+          </div>
+          <div id="healthGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3"></div>
+          <div id="healthRecs" class="mt-3"></div>
+          <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-[11px] leading-relaxed">
+            <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+              <div class="mb-1 font-semibold text-hlTeal">While the trade is open</div>
+              <ul class="list-disc space-y-1 pl-4 text-hlMuted">
+                <li>A perp has <strong>no expiry</strong>. It stays open until you close it, your SL or TP hits, or you're liquidated.</li>
+                <li>Funding is paid or received <strong>every hour</strong>, and your P&amp;L moves with the price in real time.</li>
+                <li><strong>You can exit any time</strong> with no penalty: just the closing fee (<span id="tipCloseFee" class="font-mono text-white">$0</span> here) plus the funding already paid. Liquidation is the expensive exit.</li>
+              </ul>
+            </div>
+            <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+              <div class="mb-1 font-semibold text-hlTeal">When to exit</div>
+              <ul class="list-disc space-y-1 pl-4 text-hlMuted">
+                <li>Your SL or TP is hit. Decide both <strong>before</strong> you enter.</li>
+                <li>The reason you entered is no longer true (the news or trend changed).</li>
+                <li>Funding turns strongly against you and eats the trade.</li>
+                <li>A big event is coming (Fed meeting, inflation data) and you don't want to hold through it.</li>
+                <li>You're tempted to move your stop loss further away. That's usually the sign to get out.</li>
+              </ul>
+            </div>
+            <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+              <div class="mb-1 font-semibold text-hlTeal">Splitting your margin</div>
+              <ul id="tipSplit" class="list-disc space-y-1 pl-4 text-hlMuted"></ul>
+            </div>
+          </div>
+          <p class="mt-2 text-[10px] text-hlMuted">Rules of thumb, not financial advice.</p>
+        </div>
+
         <!-- 3. Technical Silver Price Ruler -->
         <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -675,6 +718,7 @@
       fundingApr: 8.0,
       useSL: true,
       slPrice: 39.50,
+      winRate: 40,
       useTP: true,
       tpPrice: 64.88,
     };
@@ -1075,7 +1119,130 @@
 
       renderScenarioTable(entry);
       renderTimeline(entry);
+      renderHealth(entry);
       updateChart(entry);
+    }
+
+    // Trade health: risk per trade, R:R, win rate needed, expectancy, drawdown, break-even
+    function renderHealth(entry) {
+      const isLong = state.direction === 'long';
+      const m = computeMetrics(entry);
+      const mSL = computeMetrics(state.slPrice);
+      const mTP = computeMetrics(state.tpPrice);
+      const wallet = getWallet();
+      const slOk = state.useSL && m.slOnRightSide;
+      const tpOk = state.useTP && m.tpOnRightSide;
+
+      // What you lose if things go wrong: the SL loss, or the liquidation loss without a usable SL
+      const mLiq = computeMetrics(isLong ? 0.0001 : entry * 1000, {}, { applyExits: false });
+      const lossIfWrong = slOk ? Math.min(0, mSL.netPnl) : mLiq.netPnl;
+      const riskPct = (-lossIfWrong / wallet) * 100;
+      const gain = tpOk ? mTP.netPnl : null;
+      const rr = gain !== null && gain > 0 && lossIfWrong < 0 ? gain / -lossIfWrong : null;
+      const wNeeded = rr !== null ? 100 / (1 + rr) : null;
+      const w = Math.min(99, Math.max(1, state.winRate)) / 100;
+      const expectancy = gain !== null ? w * gain + (1 - w) * lossIfWrong : null;
+
+      // Losing streak: 5 stop-outs in a row at the same size (each one shrinks the wallet)
+      let bal = wallet; let streaks = 0;
+      const lossFrac = Math.min(1, -lossIfWrong / wallet);
+      for (let i = 0; i < 5; i++) bal -= bal * lossFrac;
+      const dd5 = (1 - bal / wallet) * 100;
+      bal = wallet; while (bal > wallet * 0.5 && streaks < 100 && lossFrac > 0) { bal -= bal * lossFrac; streaks++; }
+
+      const slDist = slOk ? Math.abs(state.slPrice - entry) / entry * 100 : null;
+      const liqDist = m.liqNow > 0 ? Math.abs(m.liqNow - entry) / entry * 100 : null;
+      const beNow = isLong ? entry + (m.openFee + m.positionSize * feeRate('taker')) / m.ounces
+                           : entry - (m.openFee + m.positionSize * feeRate('taker')) / m.ounces;
+      const beEnd = isLong ? entry + (m.openFee + m.positionSize * feeRate('taker') - m.fundingCashflow) / m.ounces
+                           : entry - (m.openFee + m.positionSize * feeRate('taker') - m.fundingCashflow) / m.ounces;
+      const bePct = (Math.abs(beEnd - entry) / entry) * 100;
+
+      const tone = { good: 'border-hlTeal/40 text-hlTeal', warn: 'border-hlAmber/40 text-hlAmber', bad: 'border-hlRed/50 text-hlRed', none: 'border-hlBorder text-hlMuted' };
+      const tiles = [
+        {
+          title: 'Risk per trade',
+          value: `${riskPct.toFixed(1)}% of wallet`,
+          sub: `${fmtUSD(lossIfWrong, true)} ${slOk ? 'if your stop loss hits' : 'if liquidated (no usable stop loss)'}. Rule of thumb: 1–2%, never above 5%.`,
+          t: riskPct <= 2 ? 'good' : riskPct <= 5 ? 'warn' : 'bad',
+        },
+        {
+          title: 'Risk / reward',
+          value: rr !== null ? `${rr.toFixed(2)} : 1` : 'N/A',
+          sub: rr !== null ? `Win ${fmtUSD(gain)} vs lose ${fmtUSD(-lossIfWrong)}, after fees and funding. Aim for 2 : 1 or better.` : 'Set a stop loss and take profit on the correct sides to see this.',
+          t: rr === null ? 'none' : rr >= 2 ? 'good' : rr >= 1 ? 'warn' : 'bad',
+        },
+        {
+          title: 'Win rate needed',
+          value: wNeeded !== null ? `${wNeeded.toFixed(0)}%` : 'N/A',
+          sub: wNeeded !== null ? `You must be right on more than ${wNeeded.toFixed(0)}% of trades like this just to break even over time.` : 'Needs a stop loss and take profit.',
+          t: wNeeded === null ? 'none' : wNeeded <= 35 ? 'good' : wNeeded <= 50 ? 'warn' : 'bad',
+        },
+        {
+          title: 'Expectancy per trade',
+          value: expectancy !== null ? fmtUSD(expectancy, true) : 'N/A',
+          sub: expectancy !== null ? `Average result per trade at a ${(w * 100).toFixed(0)}% win rate: ${fmtUSD(expectancy * 10, true)} over 10 trades. Must be positive.` : 'Set a take profit to see this.',
+          t: expectancy === null ? 'none' : expectancy > 0 ? 'good' : 'bad',
+        },
+        {
+          title: 'Drawdown: 5 losses in a row',
+          value: `-${dd5.toFixed(0)}% of wallet`,
+          sub: lossFrac >= 1 ? 'One loss wipes the wallet.' : `${streaks} loss${streaks === 1 ? '' : 'es'} in a row would cut your wallet in half. Streaks of 5+ happen to everyone.`,
+          t: dd5 <= 15 ? 'good' : dd5 <= 35 ? 'warn' : 'bad',
+        },
+        {
+          title: 'Stop loss vs liquidation',
+          value: slDist !== null && liqDist !== null ? `${slDist.toFixed(1)}% vs ${liqDist.toFixed(1)}%` : liqDist !== null ? `Liq ${liqDist.toFixed(1)}% away` : 'No liquidation',
+          sub: slDist !== null && liqDist !== null
+            ? (slDist < liqDist * 0.75 ? 'Your stop is comfortably before liquidation.' : slDist < liqDist ? 'Your stop is close to liquidation. A fast move or funding could skip it.' : 'Your stop is past liquidation, so it will never trigger.')
+            : 'Price move against you before your stop loss and before liquidation (day 1).',
+          t: slDist === null || liqDist === null ? 'warn' : slDist < liqDist * 0.75 ? 'good' : slDist < liqDist ? 'warn' : 'bad',
+        },
+        {
+          title: 'Break-even price',
+          value: `$${beNow.toFixed(2)} → $${beEnd.toFixed(2)}`,
+          sub: `Covers fees if you close right away, then fees plus ${state.holdMonths} months of funding (${fmtPct(isLong ? (beEnd - entry) / entry * 100 : (entry - beEnd) / entry * 100)} from entry).`,
+          t: bePct <= 3 ? 'good' : bePct <= 8 ? 'warn' : 'bad',
+        },
+      ];
+      // ---- Recommendations based on which rules are broken ----
+      const recs = [];
+      if (riskPct > 5) {
+        const scale = (0.02 * wallet) / -lossIfWrong;
+        const sugMargin = Math.max(10, m.margin * scale);
+        recs.push(`<strong>Risk is ${riskPct.toFixed(0)}% of your wallet.</strong> To risk 2% (${fmtUSD(0.02 * wallet)}) with this setup, use about <strong>${fmtUSD(sugMargin)}</strong> of margin instead of ${fmtUSD(m.margin)}. Tip: put <em>all</em> the money you trade with in "Total Wallet" so this is measured correctly.`);
+      } else if (riskPct > 2) {
+        recs.push(`Risk is ${riskPct.toFixed(1)}% of your wallet: acceptable for a high-conviction trade, but 1–2% is the usual target.`);
+      }
+      if (!slOk) recs.push('<strong>No usable stop loss.</strong> Without one, your exit is liquidation and you lose the whole margin. Set a stop loss before entering.');
+      if (rr !== null && rr < 2) recs.push(`R:R is only ${rr.toFixed(2)} : 1. Move your take profit further, or your stop loss closer, to reach at least 2 : 1.`);
+      if (expectancy !== null && expectancy <= 0) recs.push(`At a ${(w * 100).toFixed(0)}% win rate this setup <strong>loses money over time</strong>. You'd need to win more than ${wNeeded !== null ? wNeeded.toFixed(0) : '?'}% of the time.`);
+      if (slDist !== null && liqDist !== null && slDist >= liqDist * 0.75) recs.push('Your stop loss is too close to liquidation. Lower the leverage or tighten the stop.');
+      if (dd5 > 35 && riskPct <= 5) recs.push(`Five losses in a row would take ${dd5.toFixed(0)}% of your wallet. Smaller positions keep you in the game after a bad streak.`);
+      if (bePct > 3) recs.push(`Funding moves your break-even ${bePct.toFixed(1)}% away by the end of the hold. Shorter holds or lower leverage cut this cost.`);
+      $('healthRecs').innerHTML = recs.length
+        ? `<div class="rounded-lg border border-hlAmber/40 bg-hlAmber/10 p-3 text-[11px] leading-snug text-hlText"><div class="mb-1 font-semibold text-hlAmber">Recommendations for this setup</div><ul class="list-disc space-y-1 pl-4">${recs.map((r) => `<li>${r}</li>`).join('')}</ul></div>`
+        : '<div class="rounded-lg border border-hlTeal/40 bg-hlTeal/10 p-3 text-[11px] text-hlTeal">This setup is within the common rules of thumb. Stick to your plan.</div>';
+
+      $('tipCloseFee').textContent = fmtUSD(m.positionSize * feeRate('taker'));
+      const half = m.margin / 2;
+      const scaleIn = (entry * (isLong ? 0.95 : 1.05)).toFixed(2);
+      const tp1 = tpOk ? (entry + (state.tpPrice - entry) / 2).toFixed(2) : null;
+      $('tipSplit').innerHTML = [
+        `<strong>Scale in:</strong> enter ${fmtUSD(half)} now and ${fmtUSD(half)} with a limit at ~$${scaleIn} (5% ${isLong ? 'lower' : 'higher'}), or once the trade proves itself. Better average entry, less regret.`,
+        tp1 !== null ? `<strong>Two take profits:</strong> close half at ~$${tp1} (halfway to your TP), then move the stop to break-even and let the rest run to $${state.tpPrice.toFixed(2)}.` : '<strong>Two take profits:</strong> close half at a first target, then move the stop to break-even and let the rest run.',
+        '<strong>Total risk is what counts.</strong> Two leveraged bets on the same asset are still one bet. Spreading across different assets is real diversification, and lower leverage on each part is safer.',
+      ].map((x) => `<li>${x}</li>`).join('');
+
+      $('healthGrid').innerHTML = tiles.map((x) => `
+        <div class="rounded-lg border ${tone[x.t].split(' ')[0]} bg-hlBg p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-medium text-hlMuted">${x.title}</div>
+            <span class="h-2 w-2 shrink-0 rounded-full ${x.t === 'good' ? 'bg-hlTeal' : x.t === 'warn' ? 'bg-hlAmber' : x.t === 'bad' ? 'bg-hlRed' : 'bg-hlMuted'}"></span>
+          </div>
+          <div class="mt-1 font-mono text-base font-bold ${tone[x.t].split(' ')[1]}">${x.value}</div>
+          <div class="mt-1 text-[11px] leading-snug text-hlMuted">${x.sub}</div>
+        </div>`).join('');
     }
 
     // Month-by-month view of funding, fees, margin left and the moving liquidation price
@@ -1487,6 +1654,7 @@
         setMarginMode(state.marginMode);
         setOrderType(state.orderType);
         $('inputSpot').value = state.spot;
+        $('inputWinRate').value = state.winRate;
         $('selAsset').value = state.asset;
         $('inputMaxLev').value = state.maxLev;
         $('chkHip3').checked = state.hip3;
@@ -1531,6 +1699,10 @@
     $('inputMaxLev').addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);
       if (v >= 1 && v <= 100) { state.maxLev = v; updateUI(); }
+    });
+    $('inputWinRate').addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      if (v >= 1 && v <= 99) { state.winRate = v; updateUI(); }
     });
     $('chkHip3').addEventListener('change', (e) => { state.hip3 = e.target.checked; updateUI(); });
 
