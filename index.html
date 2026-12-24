@@ -446,6 +446,16 @@
           <p class="mt-2 text-[10px] text-hlMuted">Rules of thumb, not financial advice.</p>
         </div>
 
+        <!-- 2c. Exit playbook -->
+        <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-white">Exit Playbook: What To Do If…</h3>
+            <p class="text-xs text-hlMuted">Common situations during the trade, with your options and what each one would mean in dollars for this setup. Decide now, while you're calm, which option you'll take. Each result includes fees and the funding paid up to that point.</p>
+          </div>
+          <div id="exitGrid" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
+          <p class="mt-2 text-[10px] text-hlMuted">Illustrations based on your inputs and today's funding rate, not predictions or financial advice.</p>
+        </div>
+
         <!-- 3. Technical Silver Price Ruler -->
         <div class="rounded-xl border border-hlBorder bg-hlPanel p-4">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1120,6 +1130,7 @@
       renderScenarioTable(entry);
       renderTimeline(entry);
       renderHealth(entry);
+      renderExits(entry);
       updateChart(entry);
     }
 
@@ -1242,6 +1253,167 @@
           </div>
           <div class="mt-1 font-mono text-base font-bold ${tone[x.t].split(' ')[1]}">${x.value}</div>
           <div class="mt-1 text-[11px] leading-snug text-hlMuted">${x.sub}</div>
+        </div>`).join('');
+    }
+
+    // Exit playbook: scenarios during the trade, each with options and their dollar results
+    function renderExits(entry) {
+      const isLong = state.direction === 'long';
+      const dir = isLong ? 1 : -1;
+      const m = computeMetrics(entry);
+      const hold = Math.max(1, state.holdMonths);
+      const tMid = Math.max(1, Math.round(hold / 2));
+      const taker = feeRate('taker');
+      const oz = m.ounces;
+      // Valid SL / TP, or sensible stand-ins (8% against, 25% in favour)
+      const sl = state.useSL && m.slOnRightSide ? state.slPrice : entry * (1 - dir * 0.08);
+      const tp = state.useTP && m.tpOnRightSide ? state.tpPrice : entry * (1 + dir * 0.25);
+      const usingDefaults = !(state.useSL && m.slOnRightSide && state.useTP && m.tpOnRightSide);
+
+      const equityAt = (t) => m.equityAtEntry + m.fundingPerMonth * t;
+      const liqAt = (t) => liqPriceFor(state.direction, entry, oz, equityAt(t));
+      const isLiq = (price, t) => equityAt(t) <= mmr() * m.positionSize || (isLong ? price <= liqAt(t) : price >= liqAt(t));
+      // Result of closing a fraction of the position at `price` after `t` months
+      const closeAt = (price, t, frac = 1) => {
+        if (isLiq(price, t)) return -m.backingEquity * frac;
+        return frac * (dir * oz * (price - entry) - m.openFee - oz * price * taker + m.fundingPerMonth * t);
+      };
+      const usd = (v) => fmtUSD(v, true);
+      const px = (v) => `$${v.toFixed(2)}`;
+      const pct = (v) => fmtPct(((v - entry) / entry) * 100);
+      const cls = (v) => (v > 0 ? 'text-hlTeal' : v < 0 ? 'text-hlRed' : 'text-hlMuted');
+      const res = (v) => `<span class="font-mono font-semibold ${cls(v)}">${usd(v)}</span>`;
+
+      const scenarios = [];
+      const mo = (n) => `${n} month${n === 1 ? '' : 's'}`;
+      const paysFunding = m.fundingPerMonth < 0;
+
+      // 1. Halfway to the take profit
+      const p1 = entry + (tp - entry) / 2;
+      const lockHalf = closeAt(p1, tMid, 0.5);
+      scenarios.push({
+        title: `Price moves halfway to your take profit (${px(p1)}, ${pct(p1)})`,
+        when: `Say it happens around month ${tMid}. You're in profit and wondering whether to cash in.`,
+        tone: 'good',
+        options: [
+          { label: 'Take all the profit now', out: `You lock in ${res(closeAt(p1, tMid))}. No more risk, but no more upside.` },
+          { label: 'Close half, move the stop to break-even', rec: true, out: `You lock in ${res(lockHalf)} now. If the rest reaches TP: ${res(lockHalf + closeAt(tp, hold, 0.5))} in total. If it comes back to entry: ${res(lockHalf + closeAt(entry, tMid, 0.5))} in total.` },
+          { label: 'Hold everything to TP', out: `TP hit: ${res(closeAt(tp, hold))}. Reverses to your stop: ${res(closeAt(sl, hold))}.` },
+        ],
+      });
+
+      // 2. Halfway to the stop loss
+      const p2 = entry + (sl - entry) / 2;
+      const slFar = entry + (sl - entry) * 1.5;
+      scenarios.push({
+        title: `Price moves halfway to your stop loss (${px(p2)}, ${pct(p2)})`,
+        when: 'Say a month in. This is where fear and hope make people break their plan.',
+        tone: 'warn',
+        options: [
+          { label: 'Stick to the plan', rec: true, out: `If the stop hits: ${res(closeAt(sl, 1))}. If it recovers to TP: ${res(closeAt(tp, hold))}.` },
+          { label: 'Cut it early', out: `Close now for ${res(closeAt(p2, 1))}. Smaller loss, but only do it if your reason for the trade has changed.` },
+          { label: 'Move the stop further away (don\'t)', bad: true, out: `With the stop moved to ${px(slFar)}, a loss becomes ${res(closeAt(slFar, 1))}. This is how small losses turn into big ones.` },
+        ],
+      });
+
+      // 3. Sideways
+      const tStop = Math.min(3, hold);
+      scenarios.push({
+        title: 'Price goes nowhere for months',
+        when: paysFunding
+          ? `Price chops around your entry (${px(entry)}). You aren't losing on price, but funding keeps charging you every hour.`
+          : `Price chops around your entry (${px(entry)}). At today's funding you're being paid to wait, but that can flip at any time, and your money is tied up.`,
+        tone: 'warn',
+        options: [
+          { label: `Time stop at month ${tStop}`, rec: true, out: `Close flat at month ${tStop}: ${res(closeAt(entry, tStop))}. Free up the margin for a better setup.` },
+          { label: `Hold the full ${mo(hold)}`, out: `Still flat at the end: ${res(closeAt(entry, hold))}. Your liquidation price also creeps to ${px(liqAt(hold))}.` },
+          { label: 'Hold but halve the position', out: `Close half now (${res(closeAt(entry, 0, 0.5))}). The funding ${paysFunding ? 'cost' : 'income'} on the rest becomes ${fmtUSD(Math.abs(m.fundingPerMonth) / 2)} a month.` },
+        ],
+      });
+
+      // 4. Funding spike
+      const spikeApr = 30;
+      const spikeMonthly = m.positionSize * spikeApr / 100 / 12;
+      scenarios.push({
+        title: `Funding jumps to ${isLong ? '+' : '-'}${spikeApr}% a year against you`,
+        when: `It happens when a trade gets crowded${isLong ? ' in a rally (longs pay shorts)' : ' in a sell-off (shorts pay longs)'}. You would pay about ${fmtUSD(spikeMonthly)} a month (${fmtUSD(spikeMonthly / 30)} a day) on your ${fmtUSD(m.positionSize)} position.`,
+        tone: 'warn',
+        options: [
+          { label: 'Take partial profit if you\'re up', rec: true, out: `Halving the position halves the cost to ${fmtUSD(spikeMonthly / 2)} a month.` },
+          { label: 'Hold if the move is fast', out: `Fine for days, expensive for months: ${fmtUSD(spikeMonthly * 3)} over 3 months.` },
+          { label: 'Close and wait', out: `Exit costs only the closing fee (${fmtUSD(m.positionSize * taker)}). Re-enter when funding cools.` },
+        ],
+      });
+
+      // 5. Big event
+      scenarios.push({
+        title: 'A big event is coming (Fed meeting, inflation data)',
+        when: 'Prices can jump several percent in minutes, and stops can fill at worse prices.',
+        tone: 'warn',
+        options: [
+          { label: 'Halve the position before the event', rec: true, out: `Your worst case at the stop drops from ${res(closeAt(sl, tMid))} to about ${res(closeAt(sl, tMid, 0.5) + closeAt(entry, tMid, 0.5))}. Costs ${fmtUSD(m.positionSize * taker / 2)} in fees.` },
+          { label: 'Hold through it', out: `Accept the full swing either way. Make sure your stop is set, not just planned.` },
+          { label: 'Close and re-enter after', out: `Round-trip fees of about ${fmtUSD(m.positionSize * taker * 2)} buy you a calm night.` },
+        ],
+      });
+
+      // 6. Gap through the stop
+      const gap = sl * (1 - dir * 0.02);
+      const gapRes = closeAt(gap, tMid);
+      scenarios.push({
+        title: `Price gaps through your stop (fills at ${px(gap)} instead of ${px(sl)})`,
+        when: 'Happens on weekends or big news when liquidity is thin. Stops are market orders, so they fill at the next available price.',
+        tone: 'bad',
+        options: [
+          { label: 'What it costs', out: `${isLiq(gap, tMid) ? `You'd be <strong>liquidated</strong>: ${res(gapRes)}.` : `Loss becomes ${res(gapRes)} instead of ${res(closeAt(sl, tMid))}.`}` },
+          { label: 'How to protect yourself', rec: true, out: 'Keep the stop well before liquidation, lower leverage before weekends and news, and never risk more than you can lose in one gap.' },
+        ],
+      });
+
+      // 7. Liquidation creeping up (funding)
+      const fundPaid = -m.fundingPerMonth * hold;
+      if (fundPaid > 0) {
+        scenarios.push({
+          title: 'Your liquidation price creeps toward you',
+          when: `Funding comes out of your margin, so liquidation moves from ${px(m.liqNow)} to ${px(liqAt(hold))} over ${mo(hold)}.`,
+          tone: 'warn',
+          options: [
+            { label: 'Add margin to the position', rec: true, out: `Adding about ${fmtUSD(-m.fundingPerMonth * tMid)} at month ${tMid} puts liquidation back at ${px(m.liqNow)}. On Hyperliquid: Positions → edit margin.` },
+            { label: 'Take some profit', out: 'Closing part of the position lowers funding and pushes liquidation away.' },
+            { label: 'Do nothing', out: `By month ${hold} your cushion is ${fmtPct(((liqAt(hold) - entry) / entry) * 100)} instead of ${fmtPct(((m.liqNow - entry) / entry) * 100)}.` },
+          ],
+        });
+      }
+
+      // 8. TP hit
+      scenarios.push({
+        title: `Take profit hits (${px(tp)})`,
+        when: 'The plan worked.',
+        tone: 'good',
+        options: [
+          { label: 'Bank it', rec: true, out: `You walk away with ${res(closeAt(tp, hold))}. Move some profit out of the exchange.` },
+          { label: 'Don\'t chase', out: 'Re-entering right after a big move often buys the top. Wait for a new setup and run it through this simulator first.' },
+        ],
+      });
+
+      const toneCls = { good: 'border-hlTeal/40', warn: 'border-hlAmber/40', bad: 'border-hlRed/50' };
+      const dot = { good: 'bg-hlTeal', warn: 'bg-hlAmber', bad: 'bg-hlRed' };
+      $('exitGrid').innerHTML = (usingDefaults
+        ? '<div class="md:col-span-2 rounded-lg border border-hlAmber/40 bg-hlAmber/10 px-3 py-2 text-[11px] text-hlAmber">Set a valid stop loss and take profit for exact numbers. Until then the playbook uses a stop 8% against you and a target 25% in your favour.</div>'
+        : '') + scenarios.map((sc) => `
+        <div class="rounded-lg border ${toneCls[sc.tone]} bg-hlBg p-3">
+          <div class="flex items-start gap-2">
+            <span class="mt-1 h-2 w-2 shrink-0 rounded-full ${dot[sc.tone]}"></span>
+            <div class="text-xs font-semibold text-white">${sc.title}</div>
+          </div>
+          <p class="mt-1 text-[11px] leading-snug text-hlMuted">${sc.when}</p>
+          <ul class="mt-2 space-y-1.5">
+            ${sc.options.map((o) => `
+              <li class="rounded border ${o.rec ? 'border-hlTeal/40 bg-hlTeal/5' : o.bad ? 'border-hlRed/30 bg-hlRed/5' : 'border-hlBorder'} px-2.5 py-1.5 text-[11px] leading-snug">
+                <div class="font-semibold ${o.bad ? 'text-hlRed' : 'text-white'}">${o.label}${o.rec ? ' <span class="ml-1 rounded bg-hlTeal/20 px-1 py-px text-[9px] font-bold uppercase text-hlTeal">usual pick</span>' : ''}</div>
+                <div class="text-hlMuted">${o.out}</div>
+              </li>`).join('')}
+          </ul>
         </div>`).join('');
     }
 
