@@ -2022,11 +2022,11 @@
     //   Trigger levels: data/config.json (the same file the email alerts use).
     // =========================================================================
     const TRK_DEFAULT = {
-      dxy_index:  { label: 'Dollar index (DXY)', good: 'below', trigger: 104, unit: '' },
-      gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$' },
-      silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$' },
-      real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%' },
-      slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%' },
+      dxy_index:  { label: 'Dollar index (DXY)', good: 'below', trigger: 104, unit: '', weight: 20 },
+      gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$', weight: 25 },
+      silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$', weight: 0 },
+      real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%', weight: 30 },
+      slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%', weight: 15 },
     };
     const TRK_WHY = {
       dxy_index: 'A weaker dollar makes metals cheaper for the rest of the world. Calculated from ECB exchange rates with the official DXY formula.',
@@ -2055,7 +2055,7 @@
       return v.toFixed(2);
     }
 
-    function fedTile(fed) {
+    function fedTile(fed, weight = 10) {
       if (!fed || fed.upper == null) {
         return `<div class="rounded-lg border border-hlBorder bg-hlBg p-3"><div class="text-[11px] font-medium text-hlMuted">Federal Reserve</div><div class="mt-1 text-xs text-hlMuted">Appears after the daily job runs.</div></div>`;
       }
@@ -2068,7 +2068,7 @@
         <div class="rounded-lg border ${light} bg-hlBg p-3">
           <div class="flex items-center justify-between gap-2">
             <div class="text-[11px] font-medium text-hlMuted">Federal Reserve</div>
-            <span class="h-2 w-2 shrink-0 rounded-full ${lc && lc.bps < 0 ? 'bg-hlTeal' : lc && lc.bps > 0 ? 'bg-hlRed' : 'bg-hlMuted'}"></span>
+            <span class="flex items-center gap-1.5"><span class="rounded bg-hlPanelLight px-1.5 py-px font-mono text-[10px] text-hlText">${weight}%</span><span class="h-2 w-2 shrink-0 rounded-full ${lc && lc.bps < 0 ? 'bg-hlTeal' : lc && lc.bps > 0 ? 'bg-hlRed' : 'bg-hlMuted'}"></span></span>
           </div>
           <div class="mt-1 font-mono text-lg font-bold text-white">${fed.lower.toFixed(2)}–${fed.upper.toFixed(2)}%</div>
           <div class="text-[11px] font-medium ${lc && lc.bps < 0 ? 'text-hlTeal' : 'text-hlRed'}">Current target range</div>
@@ -2085,10 +2085,12 @@
       btn.disabled = true; btn.textContent = 'Loading…';
       const cfg = JSON.parse(JSON.stringify(TRK_DEFAULT));
       const sig = {};          // key -> { value, change30 (in % or pts), asOf, source }
+      let fedWeight = 10;
       const notes = [];
       try {
         const c = await fetchJson('data/config.json');
         for (const [k, v] of Object.entries(c.signals || {})) if (cfg[k]) Object.assign(cfg[k], v);
+        if (Number.isFinite(c.fed_weight)) fedWeight = c.fed_weight;
       } catch (e) { /* keep defaults */ }
 
       // Daily data from the GitHub job
@@ -2159,7 +2161,7 @@
       }
 
       // Score each signal
-      const tiles = Object.entries(cfg).map(([k, c]) => {
+      const tiles = Object.entries(cfg).sort((a, b) => (b[1].weight ?? 0) - (a[1].weight ?? 0)).map(([k, c]) => {
         const sg = sig[k] || {};
         const v = sg.value;
         let light = 'none', status = 'No data yet';
@@ -2184,7 +2186,7 @@
         <div class="rounded-lg border ${brdCls[t.light]} bg-hlBg p-3">
           <div class="flex items-center justify-between gap-2">
             <div class="text-[11px] font-medium text-hlMuted">${t.c.label}</div>
-            <span class="h-2 w-2 shrink-0 rounded-full ${dotCls[t.light]}"></span>
+            <span class="flex items-center gap-1.5"><span class="rounded bg-hlPanelLight px-1.5 py-px font-mono text-[10px] text-hlText">${t.c.weight ? `${t.c.weight}%` : 'warning only'}</span><span class="h-2 w-2 shrink-0 rounded-full ${dotCls[t.light]}"></span></span>
           </div>
           <div class="mt-1 font-mono text-lg font-bold text-white">${fmtSig(t.sg.value, t.c.unit)}</div>
           <div class="text-[11px] ${txtCls[t.light]} font-medium">${t.status}</div>
@@ -2194,14 +2196,36 @@
           </div>
           <div class="mt-1 text-[10px] leading-snug text-hlMuted/80">${TRK_WHY[t.k]}</div>
         </div>`).join('') + `
-        ${fedTile(daily && daily.fed)}`;
+        ${fedTile(daily && daily.fed, fedWeight)}`;
 
-      const scored = tiles.filter((t) => t.light !== 'none');
-      const goods = scored.filter((t) => t.light === 'good').length;
-      const warns = scored.filter((t) => t.light === 'warn').length;
-      $('trkSummary').textContent = scored.length
-        ? `${goods} of ${scored.length} signals support your thesis${warns ? `, ${warns} moving the right way` : ''}. ${goods >= 3 ? 'Several signals agree: the setup is improving.' : goods + warns >= 3 ? 'Mixed: wait for more signals to agree and hold for a couple of weeks.' : 'Most signals point against the thesis for now.'}`
-        : 'No signal data yet.';
+      // Weighted thesis score: green = full weight, amber (moving the right way) = half, red = 0.
+      // Signals without data are left out and the remaining weights are rescaled.
+      const pts = { good: 1, warn: 0.5, bad: 0 };
+      const parts = tiles.filter((t) => t.c.weight > 0).map((t) => ({ label: t.c.label, w: t.c.weight, light: t.light }));
+      const fed = daily && daily.fed;
+      const fedLight = !fed || !fed.last_change ? 'none' : fed.last_change.bps < 0 ? 'good' : fed.last_change.bps > 0 ? 'bad' : 'warn';
+      if (fedWeight > 0) parts.push({ label: 'Federal Reserve', w: fedWeight, light: fedLight });
+      const have = parts.filter((p) => p.light !== 'none');
+      const missing = parts.filter((p) => p.light === 'none');
+      const wSum = have.reduce((a, p) => a + p.w, 0);
+      const score = wSum ? Math.round(have.reduce((a, p) => a + p.w * pts[p.light], 0) / wSum * 100) : null;
+      const silverT = tiles.find((t) => t.k === 'silver');
+      if (score === null) {
+        $('trkSummary').textContent = 'No signal data yet.';
+      } else {
+        const verdict = score >= 70 ? 'Most of the important signals support your thesis.'
+          : score >= 40 ? 'Mixed: some signals support the thesis. Consider a first, smaller entry at most.'
+          : 'The important signals point against the thesis for now.';
+        const scoreCls = score >= 70 ? 'text-hlTeal' : score >= 40 ? 'text-hlAmber' : 'text-hlRed';
+        const barCls = score >= 70 ? 'bg-hlTeal' : score >= 40 ? 'bg-hlAmber' : 'bg-hlRed';
+        $('trkSummary').innerHTML = `
+          <span class="flex flex-wrap items-center gap-2">
+            <span class="font-mono text-base font-bold ${scoreCls}">Thesis score ${score}/100</span>
+            <span class="inline-block h-2 w-32 overflow-hidden rounded-full bg-hlBg align-middle"><span class="block h-full ${barCls}" style="width:${score}%"></span></span>
+          </span>
+          <span class="mt-0.5 block">${verdict}${missing.length ? ` Not scored yet (no data): ${missing.map((p) => p.label).join(', ')}.` : ''}${silverT && silverT.light === 'bad' ? ' <strong class="text-hlRed">Silver is below your warning line.</strong>' : ''}</span>`;
+      }
+      notes.unshift(`Score: each signal counts by its weight (${parts.map((p) => `${p.label} ${p.w}%`).join(', ')}). Green counts fully, amber half, red zero, and signals with no data are left out. The weights are a judgment call, not a tested model. Change them in data/config.json.`);
       notes.push('Prices are Hyperliquid perps and can differ slightly from official prices, especially on weekends. Trigger levels are starting points, not proven buy signals. When a signal crosses its trigger, the daily job opens a GitHub issue, which GitHub emails to you.');
       $('trkFoot').textContent = notes.join(' ');
       btn.disabled = false; btn.textContent = '↻ Refresh';

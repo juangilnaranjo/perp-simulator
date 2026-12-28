@@ -1,35 +1,41 @@
 {
-  "note": "Trigger levels for the Silver Thesis Tracker. 'good' says which side of the trigger supports the thesis. Edit these numbers to change the alerts.",
+  "note": "Trigger levels and weights for the Silver Thesis Tracker. 'good' says which side of the trigger supports the thesis. 'weight' is how much each signal counts in the overall score (silver is a warning line only, so 0). Edit these numbers to change the alerts and the score.",
   "signals": {
     "dxy_index": {
       "label": "Dollar index (DXY)",
       "good": "below",
       "trigger": 104,
-      "unit": ""
+      "unit": "",
+      "weight": 20
     },
     "gold": {
       "label": "Gold",
       "good": "above",
       "trigger": 3800,
-      "unit": "$"
+      "unit": "$",
+      "weight": 25
     },
     "silver": {
       "label": "Silver",
       "good": "above",
       "trigger": 38,
-      "unit": "$"
+      "unit": "$",
+      "weight": 0
     },
     "real_yield": {
       "label": "10-year real yield",
       "good": "below",
       "trigger": 2.6,
-      "unit": "%"
+      "unit": "%",
+      "weight": 30
     },
     "slv_flow": {
       "label": "SLV ounces, 30-day change",
       "good": "above",
       "trigger": 3,
-      "unit": "%"
+      "unit": "%",
+      "weight": 15
     }
-  }
+  },
+  "fed_weight": 10
 }
