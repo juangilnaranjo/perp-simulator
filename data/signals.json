@@ -2,15 +2,13 @@
  "history": [
   {
    "date": "2026-12-28",
-   "silver": 41.846,
+   "silver": 41.774,
    "silver_ticker": "xyz:SILVER",
-   "gold": 3595.5,
+   "gold": 3592.7,
    "gold_ticker": "xyz:GOLD",
-   "dxy": 97.15,
-   "dxy_ticker": "xyz:DXY",
-   "dxy_fx": 106.36,
-   "dxy_fx_date": "2026-12-28",
-   "dxy_fx_change30": 2.4,
+   "dxy_index": 106.36,
+   "dxy_index_date": "2026-12-28",
+   "dxy_index_change30": 2.4,
    "real_yield": 2.87,
    "real_yield_date": "2026-12-24",
    "real_yield_source": "treasury",
@@ -21,11 +19,11 @@
   "dxy": "good",
   "gold": "bad",
   "silver": "good",
-  "real_yield": "bad"
+  "real_yield": "bad",
+  "dxy_index": "bad"
  },
- "updated": "2026-12-28T15:21+00:00",
+ "updated": "2026-12-28T15:23+00:00",
  "errors": [
-  "dxy trend: no daily candles yet",
   "fred: The read operation timed out"
  ],
  "fed": {
