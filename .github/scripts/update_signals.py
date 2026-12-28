@@ -56,8 +56,63 @@ def hyperliquid_change30(coin):
     rows = json.loads(http("https://api.hyperliquid.xyz/info", {"type": "candleSnapshot", "req": {
         "coin": coin, "interval": "1d", "startTime": now - 40 * 86400000, "endTime": now}}))
     closes = [(c["t"], float(c["c"])) for c in rows]
+    if not closes:
+        raise ValueError("no daily candles yet")
     base = [c for t, c in closes if t <= now - 30 * 86400000] or [closes[0][1]]
     return round((closes[-1][1] / base[-1] - 1) * 100, 2)
+
+
+MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july",
+                                       "august", "september", "october", "november", "december"], 1)}
+
+
+def fed_policy():
+    """Current target range and last change (New York Fed EFFR API), next FOMC meeting (Fed calendar page)."""
+    out = {}
+    start = (datetime.now(timezone.utc).replace(year=datetime.now(timezone.utc).year - 3)).strftime("%Y-%m-%d")
+    data = json.loads(http(f"https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate={start}", timeout=60))
+    rates = sorted(data.get("refRates", []), key=lambda r: r["effectiveDate"])
+    rates = [r for r in rates if r.get("targetRateTo") is not None]
+    if rates:
+        cur = rates[-1]
+        out.update(lower=cur["targetRateFrom"], upper=cur["targetRateTo"], effr=cur.get("percentRate"), as_of=cur["effectiveDate"])
+        for prev, nxt in zip(reversed(rates[:-1]), reversed(rates[1:])):
+            if (prev["targetRateFrom"], prev["targetRateTo"]) != (nxt["targetRateFrom"], nxt["targetRateTo"]):
+                out["last_change"] = {
+                    "date": nxt["effectiveDate"],
+                    "from": [prev["targetRateFrom"], prev["targetRateTo"]],
+                    "to": [nxt["targetRateFrom"], nxt["targetRateTo"]],
+                    "bps": round((nxt["targetRateTo"] - prev["targetRateTo"]) * 100),
+                }
+                break
+    try:
+        out["next_meeting"] = next_fomc()
+    except Exception as e:
+        out["next_meeting_error"] = str(e)[:200]
+    return out
+
+
+def next_fomc():
+    html = http("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", timeout=60)
+    today = datetime.now(timezone.utc).date()
+    for year in (today.year, today.year + 1):
+        i = html.find(f"{year} FOMC Meetings")
+        if i < 0:
+            continue
+        j = html.find("FOMC Meetings", i + 20)
+        sec = html[i:j if j > 0 else i + 40000]
+        months = re.findall(r"fomc-meeting__month[^>]*>\s*<strong>([^<]+)</strong>", sec)
+        days = re.findall(r"fomc-meeting__date[^>]*>([^<]+)<", sec)
+        for mo, dy in zip(months, days):
+            mo_end = mo.strip().split("/")[-1].strip().lower()
+            dy_clean = re.sub(r"[^0-9-]", "", dy)
+            if mo_end not in MONTHS or not dy_clean:
+                continue
+            end_day = int(dy_clean.split("-")[-1])
+            end = datetime(year, MONTHS[mo_end], end_day).date()
+            if end >= today:
+                return {"label": f"{mo.strip()} {dy.strip().rstrip('*').strip()}, {year}", "date": end.isoformat()}
+    raise ValueError("no upcoming meeting found on the Fed calendar page")
 
 
 def fred_real_yield():
@@ -134,6 +189,10 @@ def main():
             row["dxy_trend"] = hyperliquid_change30(row["dxy_ticker"])
         except Exception as e:
             errors.append(f"dxy trend: {e}")
+    try:
+        store["fed"] = fed_policy()
+    except Exception as e:
+        errors.append(f"fed: {e}")
     for name, fn in (("fred", fred_real_yield), ("treasury", treasury_real_yield)):
         try:
             d, v = fn()
@@ -153,6 +212,9 @@ def main():
     if row.get("slv_ounces") and past:
         base = past[-1]["slv_ounces"]
         row["slv_flow"] = round((row["slv_ounces"] / base - 1) * 100, 2)
+    past_dxy = [h for h in hist if h.get("dxy") and (datetime.fromisoformat(today) - datetime.fromisoformat(h["date"])).days >= 28]
+    if row.get("dxy_trend") is None and row.get("dxy") and past_dxy:
+        row["dxy_trend"] = round((row["dxy"] / past_dxy[-1]["dxy"] - 1) * 100, 2)
     hist.append(row)
     store["history"] = hist[-400:]
     store["updated"] = datetime.now(timezone.utc).isoformat(timespec="minutes")
