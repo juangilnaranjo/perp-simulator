@@ -2055,6 +2055,31 @@
       return v.toFixed(2);
     }
 
+    function fedTile(fed) {
+      if (!fed || fed.upper == null) {
+        return `<div class="rounded-lg border border-hlBorder bg-hlBg p-3"><div class="text-[11px] font-medium text-hlMuted">Federal Reserve</div><div class="mt-1 text-xs text-hlMuted">Appears after the daily job runs.</div></div>`;
+      }
+      const lc = fed.last_change;
+      const fmtD = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const days = fed.next_meeting ? Math.round((new Date(fed.next_meeting.date + 'T12:00:00') - new Date()) / 86400e3) : null;
+      const move = lc ? (lc.bps > 0 ? `Hike of ${lc.bps} bp` : lc.bps < 0 ? `Cut of ${-lc.bps} bp` : 'Change') : null;
+      const light = lc && lc.bps < 0 ? 'border-hlTeal/40' : lc && lc.bps > 0 ? 'border-hlRed/50' : 'border-hlBorder';
+      return `
+        <div class="rounded-lg border ${light} bg-hlBg p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-medium text-hlMuted">Federal Reserve</div>
+            <span class="h-2 w-2 shrink-0 rounded-full ${lc && lc.bps < 0 ? 'bg-hlTeal' : lc && lc.bps > 0 ? 'bg-hlRed' : 'bg-hlMuted'}"></span>
+          </div>
+          <div class="mt-1 font-mono text-lg font-bold text-white">${fed.lower.toFixed(2)}–${fed.upper.toFixed(2)}%</div>
+          <div class="text-[11px] font-medium ${lc && lc.bps < 0 ? 'text-hlTeal' : 'text-hlRed'}">Current target range</div>
+          <div class="mt-1 text-[10px] leading-snug text-hlMuted">
+            ${lc ? `Last change: ${move} on ${fmtD(lc.date)} (from ${lc.from[0].toFixed(2)}–${lc.from[1].toFixed(2)}%)` : ''}<br>
+            ${fed.next_meeting ? `Next meeting: <span class="text-white">${fed.next_meeting.label}</span>${days != null && days >= 0 ? ` (in ${days} day${days === 1 ? '' : 's'})` : ''}` : ''}
+          </div>
+          <div class="mt-1 text-[10px] leading-snug text-hlMuted/80">The thesis needs the Fed to stop hiking and start cutting. A cut at a meeting supports it. Another hike works against it.</div>
+        </div>`;
+    }
+
     async function refreshTracker() {
       const btn = $('btnTracker');
       btn.disabled = true; btn.textContent = 'Loading…';
@@ -2110,6 +2135,7 @@
           } catch (e) { /* no trend */ }
           if (k === 'dxy') {
             if (change30 != null) sig.dxy_trend = { value: change30, asOf: 'live', source: coin, extra: `level ${value.toFixed(2)}` };
+            else if (!sig.dxy_trend) sig.dxy_trend = { value: null, asOf: 'live', extra: `level ${value.toFixed(2)}. Hyperliquid has no daily history for it yet, so the 30-day change fills in from the daily job after a month` };
           } else {
             sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
           }
@@ -2154,11 +2180,7 @@
           </div>
           <div class="mt-1 text-[10px] leading-snug text-hlMuted/80">${TRK_WHY[t.k]}</div>
         </div>`).join('') + `
-        <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
-          <div class="text-[11px] font-medium text-hlMuted">Fed rate-cut odds</div>
-          <div class="mt-1 text-xs text-white">No free feed. Check CME FedWatch: rising odds of a cut support the thesis.</div>
-          <a class="mt-1 inline-block text-[11px] font-semibold text-hlTeal underline" href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener">Open FedWatch</a>
-        </div>`;
+        ${fedTile(daily && daily.fed)}`;
 
       const scored = tiles.filter((t) => t.light !== 'none');
       const goods = scored.filter((t) => t.light === 'good').length;
