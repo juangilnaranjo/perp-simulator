@@ -2022,14 +2022,14 @@
     //   Trigger levels: data/config.json (the same file the email alerts use).
     // =========================================================================
     const TRK_DEFAULT = {
-      dxy_trend:  { label: 'Dollar index, 30-day change', good: 'below', trigger: -1, unit: '%' },
+      dxy_index:  { label: 'Dollar index (DXY)', good: 'below', trigger: 104, unit: '' },
       gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$' },
       silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$' },
       real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%' },
       slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%' },
     };
     const TRK_WHY = {
-      dxy_trend: 'A weakening dollar makes metals cheaper for the rest of the world. Measured as a change, because the Hyperliquid DXY level can differ from the official index.',
+      dxy_index: 'A weaker dollar makes metals cheaper for the rest of the world. Calculated from ECB exchange rates with the official DXY formula.',
       gold: 'Silver usually follows gold. Gold leading higher is a good sign.',
       silver: 'Your warning line. Below it, the chart breaks the swing low.',
       real_yield: 'Falling real yields mean markets expect cuts. Metals pay no interest, so they benefit.',
@@ -2112,7 +2112,8 @@
         if (sf) sig.slv_flow = { value: sf.slv_flow, asOf: sf.date, extra: so ? `${(so.slv_ounces / 1e6).toFixed(1)}M oz` : '' };
         else if (so) sig.slv_flow = { value: null, asOf: so.date, extra: `${(so.slv_ounces / 1e6).toFixed(1)}M oz now. The 30-day change needs a month of daily data.` };
         for (const k of ['silver', 'gold']) if (last[k] != null) sig[k] = { value: last[k], asOf: last.date, change30: null };
-        if (last.dxy_trend != null) sig.dxy_trend = { value: last.dxy_trend, asOf: last.date, extra: last.dxy != null ? `level ${last.dxy}` : '' };
+        const dx = h.filter((r) => r.dxy_index != null).pop();
+        if (dx) sig.dxy_index = { value: dx.dxy_index, change30: dx.dxy_index_change30 ?? null, changeUnit: '%', asOf: dx.dxy_index_date || dx.date };
         if (daily.updated) notes.push(`Daily data updated ${new Date(daily.updated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`);
       }
 
@@ -2120,7 +2121,7 @@
       try {
         const [meta, ctxs] = await hlInfo({ type: 'metaAndAssetCtxs', dex: 'xyz' });
         const names = meta.universe.map((u) => String(u.name).replace(/^.*:/, '').toUpperCase());
-        const map = { silver: ['SILVER'], gold: ['GOLD'], dxy: ['DXY', 'USDX'] };
+        const map = { silver: ['SILVER'], gold: ['GOLD'] };
         await Promise.all(Object.entries(map).map(async ([k, opts]) => {
           const i = names.findIndex((n) => opts.includes(n));
           if (i < 0) return;
@@ -2133,15 +2134,28 @@
             const base = cs.filter((x) => x.t <= cutoff).pop() || cs[0];
             if (base) change30 = (value / base.c - 1) * 100;
           } catch (e) { /* no trend */ }
-          if (k === 'dxy') {
-            if (change30 != null) sig.dxy_trend = { value: change30, asOf: 'live', source: coin, extra: `level ${value.toFixed(2)}` };
-            else if (!sig.dxy_trend) sig.dxy_trend = { value: null, asOf: 'live', extra: `level ${value.toFixed(2)}. Hyperliquid has no daily history for it yet, so the 30-day change fills in from the daily job after a month` };
-          } else {
-            sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
-          }
+          sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
         }));
       } catch (e) {
         notes.push('Live prices could not load right now, so prices are from the last daily run.');
+      }
+
+      // Dollar index from ECB reference rates (Frankfurter API, no key), ICE DXY formula
+      try {
+        const end = new Date(); const start = new Date(Date.now() - 45 * 86400e3);
+        const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const q = `${iso(start)}..${iso(end)}?from=USD&to=EUR,JPY,GBP,CAD,SEK,CHF`;
+        let fx;
+        try { fx = await fetchJson(`https://api.frankfurter.dev/v1/${q}`); } catch (e) { fx = await fetchJson(`https://api.frankfurter.app/${q}`); }
+        const dxy = (r) => 50.14348112 * (1 / r.EUR) ** -0.576 * r.JPY ** 0.136 * (1 / r.GBP) ** -0.119 * r.CAD ** 0.091 * r.SEK ** 0.042 * r.CHF ** 0.036;
+        const days = Object.keys(fx.rates).sort();
+        const latest = days[days.length - 1];
+        const cut = new Date(latest + 'T12:00:00'); cut.setDate(cut.getDate() - 30);
+        const baseDay = days.filter((d) => d <= iso(cut)).pop() || days[0];
+        const lvl = dxy(fx.rates[latest]);
+        sig.dxy_index = { value: lvl, change30: (lvl / dxy(fx.rates[baseDay]) - 1) * 100, changeUnit: '%', asOf: `${latest} (ECB rates)` };
+      } catch (e) {
+        if (!sig.dxy_index) notes.push('The dollar index could not load right now.');
       }
 
       // Score each signal

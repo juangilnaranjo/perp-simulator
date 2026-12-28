@@ -1,11 +1,11 @@
 {
   "note": "Trigger levels for the Silver Thesis Tracker. 'good' says which side of the trigger supports the thesis. Edit these numbers to change the alerts.",
   "signals": {
-    "dxy_trend": {
-      "label": "Dollar index, 30-day change",
+    "dxy_index": {
+      "label": "Dollar index (DXY)",
       "good": "below",
-      "trigger": -1,
-      "unit": "%"
+      "trigger": 104,
+      "unit": ""
     },
     "gold": {
       "label": "Gold",

@@ -4,7 +4,8 @@ Collects the thesis signals, appends them to data/signals.json (which the site r
 and opens a GitHub issue when a signal crosses its trigger level, so GitHub emails you.
 
 Sources (all free, no keys):
-  - Hyperliquid public API: silver, gold and dollar index perps on the "xyz" dex
+  - Hyperliquid public API: silver and gold perps on the "xyz" dex
+  - Frankfurter API (ECB reference rates): dollar index computed with the ICE DXY formula
   - FRED CSV download: DFII10 (10-year inflation-adjusted Treasury yield), with the
     US Treasury's daily real yield curve CSV as a fallback
   - iShares SLV fund page: "Ounces in Trust"
@@ -39,7 +40,7 @@ def http(url, body=None, headers=None, timeout=30):
 def hyperliquid_prices():
     meta, ctxs = json.loads(http("https://api.hyperliquid.xyz/info", {"type": "metaAndAssetCtxs", "dex": "xyz"}))
     out = {}
-    wanted = {"silver": ["SILVER"], "gold": ["GOLD"], "dxy": ["DXY", "USDX", "USD"]}
+    wanted = {"silver": ["SILVER"], "gold": ["GOLD"]}
     names = [str(u["name"]).split(":")[-1].upper() for u in meta["universe"]]
     for key, options in wanted.items():
         for opt in options:
@@ -211,14 +212,9 @@ def main():
         row.update(hyperliquid_prices())
     except Exception as e:  # keep going with the other sources
         errors.append(f"hyperliquid: {e}")
-    if row.get("dxy_ticker"):
-        try:
-            row["dxy_trend"] = hyperliquid_change30(row["dxy_ticker"])
-        except Exception as e:
-            errors.append(f"dxy trend: {e}")
     try:
         d, lvl, ch = fx_dollar_index()
-        row["dxy_fx"], row["dxy_fx_date"], row["dxy_fx_change30"] = lvl, d, ch
+        row["dxy_index"], row["dxy_index_date"], row["dxy_index_change30"] = lvl, d, ch
     except Exception as e:
         errors.append(f"dxy from fx: {e}")
     try:
@@ -244,9 +240,6 @@ def main():
     if row.get("slv_ounces") and past:
         base = past[-1]["slv_ounces"]
         row["slv_flow"] = round((row["slv_ounces"] / base - 1) * 100, 2)
-    past_dxy = [h for h in hist if h.get("dxy") and (datetime.fromisoformat(today) - datetime.fromisoformat(h["date"])).days >= 28]
-    if row.get("dxy_trend") is None and row.get("dxy") and past_dxy:
-        row["dxy_trend"] = round((row["dxy"] / past_dxy[-1]["dxy"] - 1) * 100, 2)
     hist.append(row)
     store["history"] = hist[-400:]
     store["updated"] = datetime.now(timezone.utc).isoformat(timespec="minutes")
