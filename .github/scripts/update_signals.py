@@ -52,7 +52,7 @@ def hyperliquid_prices():
 
 
 def fred_real_yield():
-    text = http("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10")
+    text = http("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10", timeout=60)
     rows = [r for r in csv.reader(io.StringIO(text))][1:]
     vals = [(d, float(v)) for d, v in rows if v not in ("", ".")]
     return vals[-1] if vals else (None, None)
@@ -73,12 +73,16 @@ def treasury_real_yield():
 
 
 def slv_ounces():
-    html = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund")
-    i = html.find("Ounces in Trust")
-    if i < 0:
-        return None
-    m = re.search(r"([\d]{1,3}(?:,\d{3}){2,})", html[i:i + 1500])
-    return float(m.group(1).replace(",", "")) if m else None
+    """SLV 'Ounces in Trust' from the iShares fund page. Raises with a reason if it can't be read."""
+    html = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund", timeout=60)
+    for label in ("Ounces in Trust", "Ounces in trust", "ouncesInTrust"):
+        i = html.find(label)
+        if i >= 0:
+            m = re.search(r"(\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d{8,}(?:\.\d+)?)", html[i:i + 2000])
+            if m:
+                return float(m.group(1).replace(",", ""))
+            raise ValueError(f"label found but no number near it (page {len(html)} chars)")
+    raise ValueError(f"'Ounces in Trust' not on page ({len(html)} chars)")
 
 
 def side(cfg, value):
