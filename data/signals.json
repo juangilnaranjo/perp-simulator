@@ -2,9 +2,9 @@
  "history": [
   {
    "date": "2026-12-28",
-   "silver": 41.83,
+   "silver": 41.917,
    "silver_ticker": "xyz:SILVER",
-   "gold": 3594.4,
+   "gold": 3597.7,
    "gold_ticker": "xyz:GOLD",
    "dxy": 97.15,
    "dxy_ticker": "xyz:DXY",
@@ -20,9 +20,31 @@
   "silver": "good",
   "real_yield": "bad"
  },
- "updated": "2026-12-28T15:14+00:00",
+ "updated": "2026-12-28T15:16+00:00",
  "errors": [
-  "dxy trend: list index out of range",
+  "dxy trend: no daily candles yet",
   "fred: The read operation timed out"
- ]
+ ],
+ "fed": {
+  "lower": 4.0,
+  "upper": 4.25,
+  "effr": 4.14,
+  "as_of": "2026-12-24",
+  "last_change": {
+   "date": "2026-12-10",
+   "from": [
+    3.75,
+    4.0
+   ],
+   "to": [
+    4.0,
+    4.25
+   ],
+   "bps": 25
+  },
+  "next_meeting": {
+   "label": "January 26-27, 2027",
+   "date": "2027-01-27"
+  }
+ }
 }
