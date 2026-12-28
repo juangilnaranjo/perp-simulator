@@ -81,7 +81,8 @@ def slv_ounces():
             m = re.search(r"(\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d{8,}(?:\.\d+)?)", html[i:i + 2000])
             if m:
                 return float(m.group(1).replace(",", ""))
-            raise ValueError(f"label found but no number near it (page {len(html)} chars)")
+            snippet = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[i:i + 3000]))[:400]
+            raise ValueError(f"label found but no number near it: {snippet!r}")
     raise ValueError(f"'Ounces in Trust' not on page ({len(html)} chars)")
 
 
