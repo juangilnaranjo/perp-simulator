@@ -51,8 +51,17 @@ def hyperliquid_prices():
     return out
 
 
+def hyperliquid_change30(coin):
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    rows = json.loads(http("https://api.hyperliquid.xyz/info", {"type": "candleSnapshot", "req": {
+        "coin": coin, "interval": "1d", "startTime": now - 40 * 86400000, "endTime": now}}))
+    closes = [(c["t"], float(c["c"])) for c in rows]
+    base = [c for t, c in closes if t <= now - 30 * 86400000] or [closes[0][1]]
+    return round((closes[-1][1] / base[-1] - 1) * 100, 2)
+
+
 def fred_real_yield():
-    text = http("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10", timeout=60)
+    text = http("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10", timeout=20)
     rows = [r for r in csv.reader(io.StringIO(text))][1:]
     vals = [(d, float(v)) for d, v in rows if v not in ("", ".")]
     return vals[-1] if vals else (None, None)
@@ -120,6 +129,11 @@ def main():
         row.update(hyperliquid_prices())
     except Exception as e:  # keep going with the other sources
         errors.append(f"hyperliquid: {e}")
+    if row.get("dxy_ticker"):
+        try:
+            row["dxy_trend"] = hyperliquid_change30(row["dxy_ticker"])
+        except Exception as e:
+            errors.append(f"dxy trend: {e}")
     for name, fn in (("fred", fred_real_yield), ("treasury", treasury_real_yield)):
         try:
             d, v = fn()

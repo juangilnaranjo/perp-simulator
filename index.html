@@ -2022,14 +2022,14 @@
     //   Trigger levels: data/config.json (the same file the email alerts use).
     // =========================================================================
     const TRK_DEFAULT = {
-      dxy:        { label: 'Dollar index (DXY)',        good: 'below', trigger: 104,  unit: '' },
+      dxy_trend:  { label: 'Dollar index, 30-day change', good: 'below', trigger: -1, unit: '%' },
       gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$' },
       silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$' },
       real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%' },
       slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%' },
     };
     const TRK_WHY = {
-      dxy: 'A weaker dollar makes metals cheaper for the rest of the world.',
+      dxy_trend: 'A weakening dollar makes metals cheaper for the rest of the world. Measured as a change, because the Hyperliquid DXY level can differ from the official index.',
       gold: 'Silver usually follows gold. Gold leading higher is a good sign.',
       silver: 'Your warning line. Below it, the chart breaks the swing low.',
       real_yield: 'Falling real yields mean markets expect cuts. Metals pay no interest, so they benefit.',
@@ -2086,7 +2086,8 @@
         const so = h.filter((r) => r.slv_ounces != null).pop();
         if (sf) sig.slv_flow = { value: sf.slv_flow, asOf: sf.date, extra: so ? `${(so.slv_ounces / 1e6).toFixed(1)}M oz` : '' };
         else if (so) sig.slv_flow = { value: null, asOf: so.date, extra: `${(so.slv_ounces / 1e6).toFixed(1)}M oz now. The 30-day change needs a month of daily data.` };
-        for (const k of ['silver', 'gold', 'dxy']) if (last[k] != null) sig[k] = { value: last[k], asOf: last.date, change30: null };
+        for (const k of ['silver', 'gold']) if (last[k] != null) sig[k] = { value: last[k], asOf: last.date, change30: null };
+        if (last.dxy_trend != null) sig.dxy_trend = { value: last.dxy_trend, asOf: last.date, extra: last.dxy != null ? `level ${last.dxy}` : '' };
         if (daily.updated) notes.push(`Daily data updated ${new Date(daily.updated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`);
       }
 
@@ -2107,7 +2108,11 @@
             const base = cs.filter((x) => x.t <= cutoff).pop() || cs[0];
             if (base) change30 = (value / base.c - 1) * 100;
           } catch (e) { /* no trend */ }
-          sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
+          if (k === 'dxy') {
+            if (change30 != null) sig.dxy_trend = { value: change30, asOf: 'live', source: coin, extra: `level ${value.toFixed(2)}` };
+          } else {
+            sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
+          }
         }));
       } catch (e) {
         notes.push('Live prices could not load right now, so prices are from the last daily run.');
