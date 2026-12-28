@@ -62,6 +62,33 @@ def hyperliquid_change30(coin):
     return round((closes[-1][1] / base[-1] - 1) * 100, 2)
 
 
+def fx_dollar_index():
+    """ICE dollar index formula on ECB reference rates (Frankfurter API, no key). Returns (date, level, change30)."""
+    end = datetime.now(timezone.utc).date()
+    start = end.fromordinal(end.toordinal() - 45)
+    q = f"{start.isoformat()}..{end.isoformat()}?from=USD&to=EUR,JPY,GBP,CAD,SEK,CHF"
+    last_err = None
+    for base in ("https://api.frankfurter.dev/v1/", "https://api.frankfurter.app/"):
+        try:
+            rates = json.loads(http(base + q, timeout=30))["rates"]
+            break
+        except Exception as e:
+            last_err = e
+    else:
+        raise last_err
+
+    def dxy(r):
+        return (50.14348112 * (1 / r["EUR"]) ** -0.576 * r["JPY"] ** 0.136 * (1 / r["GBP"]) ** -0.119
+                * r["CAD"] ** 0.091 * r["SEK"] ** 0.042 * r["CHF"] ** 0.036)
+
+    days = sorted(rates)
+    latest = days[-1]
+    cutoff = end.fromordinal(datetime.fromisoformat(latest).date().toordinal() - 30).isoformat()
+    base_day = [d for d in days if d <= cutoff][-1] if any(d <= cutoff for d in days) else days[0]
+    lvl, old = dxy(rates[latest]), dxy(rates[base_day])
+    return latest, round(lvl, 2), round((lvl / old - 1) * 100, 2)
+
+
 MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july",
                                        "august", "september", "october", "november", "december"], 1)}
 
@@ -189,6 +216,11 @@ def main():
             row["dxy_trend"] = hyperliquid_change30(row["dxy_ticker"])
         except Exception as e:
             errors.append(f"dxy trend: {e}")
+    try:
+        d, lvl, ch = fx_dollar_index()
+        row["dxy_fx"], row["dxy_fx_date"], row["dxy_fx_change30"] = lvl, d, ch
+    except Exception as e:
+        errors.append(f"dxy from fx: {e}")
     try:
         store["fed"] = fed_policy()
     except Exception as e:
