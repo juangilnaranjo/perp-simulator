@@ -1,0 +1,27 @@
+{
+ "history": [
+  {
+   "date": "2026-12-28",
+   "silver": 41.766,
+   "silver_ticker": "xyz:SILVER",
+   "gold": 3595.0,
+   "gold_ticker": "xyz:GOLD",
+   "dxy": 97.15,
+   "dxy_ticker": "xyz:DXY",
+   "real_yield": 2.87,
+   "real_yield_date": "2026-12-24",
+   "real_yield_source": "treasury",
+   "slv_ounces": null
+  }
+ ],
+ "states": {
+  "dxy": "good",
+  "gold": "bad",
+  "silver": "good",
+  "real_yield": "bad"
+ },
+ "updated": "2026-12-28T15:07+00:00",
+ "errors": [
+  "fred: The read operation timed out"
+ ]
+}
