@@ -75,15 +75,17 @@ def treasury_real_yield():
 def slv_ounces():
     """SLV 'Ounces in Trust' from the iShares fund page. Raises with a reason if it can't be read."""
     html = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund", timeout=60)
-    for label in ("Ounces in Trust", "Ounces in trust", "ouncesInTrust"):
-        i = html.find(label)
-        if i >= 0:
-            m = re.search(r"(\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d{8,}(?:\.\d+)?)", html[i:i + 2000])
-            if m:
-                return float(m.group(1).replace(",", ""))
-            snippet = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[i:i + 3000]))[:400]
-            raise ValueError(f"label found but no number near it: {snippet!r}")
-    raise ValueError(f"'Ounces in Trust' not on page ({len(html)} chars)")
+    num = re.compile(r"(\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?)")
+    snippets = []
+    for m in re.finditer(r"Ounces in Trust", html, re.I):
+        window = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[m.end():m.end() + 800]))
+        n = num.search(window[:200])
+        if n:
+            v = float(n.group(1).replace(",", ""))
+            if 1e8 < v < 5e9:  # SLV holds hundreds of millions of ounces
+                return v
+        snippets.append(window[:120])
+    raise ValueError(f"no ounces figure found; nearby text: {snippets[:6]!r}")
 
 
 def side(cfg, value):
