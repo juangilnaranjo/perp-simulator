@@ -1,0 +1,30 @@
+name: Update thesis signals
+
+on:
+  schedule:
+    - cron: "15 13 * * 1-5"   # weekdays, about 8:15 AM New York time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect signals and send alerts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python .github/scripts/update_signals.py
+      - name: Save data
+        run: |
+          git config user.name "signals-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/signals.json
+          git diff --cached --quiet || git commit -m "Update thesis signals"
+          git push

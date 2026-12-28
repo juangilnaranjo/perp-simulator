@@ -1,0 +1,169 @@
+"""Daily job for the Silver Thesis Tracker.
+
+Collects the thesis signals, appends them to data/signals.json (which the site reads),
+and opens a GitHub issue when a signal crosses its trigger level, so GitHub emails you.
+
+Sources (all free, no keys):
+  - Hyperliquid public API: silver, gold and dollar index perps on the "xyz" dex
+  - FRED CSV download: DFII10 (10-year inflation-adjusted Treasury yield), with the
+    US Treasury's daily real yield curve CSV as a fallback
+  - iShares SLV fund page: "Ounces in Trust"
+"""
+import csv
+import io
+import json
+import os
+import re
+import sys
+import urllib.request
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DATA = os.path.join(ROOT, "data", "signals.json")
+CONFIG = os.path.join(ROOT, "data", "config.json")
+UA = {"User-Agent": "Mozilla/5.0 (compatible; perp-simulator-tracker/1.0)"}
+
+
+def http(url, body=None, headers=None, timeout=30):
+    h = dict(UA)
+    h.update(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=h)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def hyperliquid_prices():
+    meta, ctxs = json.loads(http("https://api.hyperliquid.xyz/info", {"type": "metaAndAssetCtxs", "dex": "xyz"}))
+    out = {}
+    wanted = {"silver": ["SILVER"], "gold": ["GOLD"], "dxy": ["DXY", "USDX", "USD"]}
+    names = [str(u["name"]).split(":")[-1].upper() for u in meta["universe"]]
+    for key, options in wanted.items():
+        for opt in options:
+            if opt in names:
+                px = float(ctxs[names.index(opt)]["markPx"])
+                out[key] = px
+                out[key + "_ticker"] = meta["universe"][names.index(opt)]["name"]
+                break
+    return out
+
+
+def fred_real_yield():
+    text = http("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10")
+    rows = [r for r in csv.reader(io.StringIO(text))][1:]
+    vals = [(d, float(v)) for d, v in rows if v not in ("", ".")]
+    return vals[-1] if vals else (None, None)
+
+
+def treasury_real_yield():
+    """Fallback: US Treasury daily par real yield curve, 10-year column (no key)."""
+    month = datetime.now(timezone.utc).strftime("%Y%m")
+    url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+           f"all/{month}?type=daily_treasury_real_yield_curve&field_tdr_date_value_month={month}")
+    rows = list(csv.DictReader(io.StringIO(http(url))))
+    for r in rows:  # newest first
+        v = r.get("10 YR")
+        if v not in (None, "", "N/A"):
+            d = datetime.strptime(r["Date"], "%m/%d/%Y").strftime("%Y-%m-%d")
+            return d, float(v)
+    return None, None
+
+
+def slv_ounces():
+    html = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund")
+    i = html.find("Ounces in Trust")
+    if i < 0:
+        return None
+    m = re.search(r"([\d]{1,3}(?:,\d{3}){2,})", html[i:i + 1500])
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def side(cfg, value):
+    if value is None:
+        return None
+    good = value < cfg["trigger"] if cfg["good"] == "below" else value > cfg["trigger"]
+    return "good" if good else "bad"
+
+
+def gh_issue(title, body):
+    token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        print("No GitHub token; would open issue:", title)
+        return
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/issues",
+        data=json.dumps({"title": title, "body": body, "labels": ["signal-alert"]}).encode(),
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", **UA},
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        print("Opened issue", json.loads(r.read())["html_url"])
+
+
+def main():
+    config = json.load(open(CONFIG))["signals"]
+    store = json.load(open(DATA)) if os.path.exists(DATA) else {"history": [], "states": {}}
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    row = {"date": today}
+    errors = []
+
+    try:
+        row.update(hyperliquid_prices())
+    except Exception as e:  # keep going with the other sources
+        errors.append(f"hyperliquid: {e}")
+    for name, fn in (("fred", fred_real_yield), ("treasury", treasury_real_yield)):
+        try:
+            d, v = fn()
+            if v is not None:
+                row["real_yield"], row["real_yield_date"], row["real_yield_source"] = v, d, name
+                break
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    try:
+        row["slv_ounces"] = slv_ounces()
+    except Exception as e:
+        errors.append(f"slv: {e}")
+
+    hist = [h for h in store.get("history", []) if h.get("date") != today]
+    # 30-day change in SLV ounces, from our own history
+    past = [h for h in hist if h.get("slv_ounces") and (datetime.fromisoformat(today) - datetime.fromisoformat(h["date"])).days >= 28]
+    if row.get("slv_ounces") and past:
+        base = past[-1]["slv_ounces"]
+        row["slv_flow"] = round((row["slv_ounces"] / base - 1) * 100, 2)
+    hist.append(row)
+    store["history"] = hist[-400:]
+    store["updated"] = datetime.now(timezone.utc).isoformat(timespec="minutes")
+    store["errors"] = errors
+
+    # Alerts: open an issue when a signal moves to the other side of its trigger
+    states = store.get("states", {})
+    crossed = []
+    for key, cfg in config.items():
+        s = side(cfg, row.get(key))
+        if s is None:
+            continue
+        if key in states and states[key] != s:
+            crossed.append((key, cfg, s))
+        states[key] = s
+    store["states"] = states
+    json.dump(store, open(DATA, "w"), indent=1)
+
+    for key, cfg, s in crossed:
+        v = row[key]
+        verdict = "now SUPPORTS your silver thesis" if s == "good" else "has turned AGAINST your silver thesis"
+        gh_issue(
+            f"{cfg['label']} {verdict} ({v:g}{cfg['unit']} vs trigger {cfg['trigger']:g}{cfg['unit']})",
+            f"{cfg['label']} is {v:g}{cfg['unit']} on {today}. Your trigger is {cfg['good']} "
+            f"{cfg['trigger']:g}{cfg['unit']}.\n\nOpen the tracker: https://juangilnaranjo.github.io/perp-simulator/\n\n"
+            "This is an automatic alert from the daily tracker job. Close this issue once you've read it. Not financial advice.",
+        )
+
+    print(json.dumps(row, indent=1))
+    if errors:
+        print("Errors:", errors, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

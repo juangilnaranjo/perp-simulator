@@ -145,6 +145,18 @@
 
   <!-- Main Workspace -->
   <main class="mx-auto max-w-7xl px-4 py-5">
+    <!-- Silver Thesis Tracker -->
+    <section id="tracker" class="mb-5 rounded-xl border border-hlBorder bg-hlPanel p-4">
+      <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Silver Thesis Tracker</h2>
+          <p id="trkSummary" class="text-xs text-hlMuted">Loading signals…</p>
+        </div>
+        <button id="btnTracker" type="button" class="rounded-md border border-hlTeal/50 bg-hlTeal/15 px-3 py-1.5 text-xs font-semibold text-hlTeal hover:bg-hlTeal/25">↻ Refresh</button>
+      </div>
+      <div id="trkGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"></div>
+      <p id="trkFoot" class="mt-2 text-[10px] leading-snug text-hlMuted"></p>
+    </section>
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
 
       <!-- LEFT COLUMN: Order Panel & Controls -->
@@ -2002,6 +2014,159 @@
     }
 
     $('btnLive').addEventListener('click', refreshLive);
+
+    // =========================================================================
+    // SILVER THESIS TRACKER
+    //   Live: silver, gold, dollar index perps from Hyperliquid (xyz dex), with 30-day candles.
+    //   Daily: data/signals.json written by the GitHub job (real yield from FRED / Treasury, SLV ounces).
+    //   Trigger levels: data/config.json (the same file the email alerts use).
+    // =========================================================================
+    const TRK_DEFAULT = {
+      dxy:        { label: 'Dollar index (DXY)',        good: 'below', trigger: 104,  unit: '' },
+      gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$' },
+      silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$' },
+      real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%' },
+      slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%' },
+    };
+    const TRK_WHY = {
+      dxy: 'A weaker dollar makes metals cheaper for the rest of the world.',
+      gold: 'Silver usually follows gold. Gold leading higher is a good sign.',
+      silver: 'Your warning line. Below it, the chart breaks the swing low.',
+      real_yield: 'Falling real yields mean markets expect cuts. Metals pay no interest, so they benefit.',
+      slv_flow: 'More ounces in the SLV fund means investors are buying silver again.',
+    };
+
+    async function fetchJson(url) {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    }
+
+    async function hlCandles(coin) {
+      const now = Date.now();
+      const rows = await hlInfo({ type: 'candleSnapshot', req: { coin, interval: '1d', startTime: now - 40 * 86400e3, endTime: now } });
+      return Array.isArray(rows) ? rows.map((c) => ({ t: c.t, c: parseFloat(c.c) })).filter((c) => Number.isFinite(c.c)) : [];
+    }
+
+    function fmtSig(v, unit) {
+      if (v === null || v === undefined || !Number.isFinite(v)) return '–';
+      if (unit === '$') return `$${v.toLocaleString('en-US', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
+      if (unit === '%') return `${v.toFixed(2)}%`;
+      return v.toFixed(2);
+    }
+
+    async function refreshTracker() {
+      const btn = $('btnTracker');
+      btn.disabled = true; btn.textContent = 'Loading…';
+      const cfg = JSON.parse(JSON.stringify(TRK_DEFAULT));
+      const sig = {};          // key -> { value, change30 (in % or pts), asOf, source }
+      const notes = [];
+      try {
+        const c = await fetchJson('data/config.json');
+        for (const [k, v] of Object.entries(c.signals || {})) if (cfg[k]) Object.assign(cfg[k], v);
+      } catch (e) { /* keep defaults */ }
+
+      // Daily data from the GitHub job
+      let daily = null;
+      try { daily = await fetchJson('data/signals.json'); } catch (e) { notes.push('Daily data (real yield, SLV) appears after the first run of the GitHub job.'); }
+      if (daily && Array.isArray(daily.history) && daily.history.length) {
+        const h = daily.history;
+        const last = h[h.length - 1];
+        const ago = (key, days) => {
+          const cutoff = new Date(last.date); cutoff.setDate(cutoff.getDate() - days);
+          const older = h.filter((r) => r[key] != null && new Date(r.date) <= cutoff);
+          return older.length ? older[older.length - 1][key] : null;
+        };
+        const ry = h.filter((r) => r.real_yield != null).pop();
+        if (ry) {
+          const old = ago('real_yield', 30);
+          sig.real_yield = { value: ry.real_yield, change30: old != null ? ry.real_yield - old : null, changeUnit: 'pts', asOf: ry.real_yield_date || ry.date };
+        }
+        const sf = h.filter((r) => r.slv_flow != null).pop();
+        const so = h.filter((r) => r.slv_ounces != null).pop();
+        if (sf) sig.slv_flow = { value: sf.slv_flow, asOf: sf.date, extra: so ? `${(so.slv_ounces / 1e6).toFixed(1)}M oz` : '' };
+        else if (so) sig.slv_flow = { value: null, asOf: so.date, extra: `${(so.slv_ounces / 1e6).toFixed(1)}M oz now. The 30-day change needs a month of daily data.` };
+        for (const k of ['silver', 'gold', 'dxy']) if (last[k] != null) sig[k] = { value: last[k], asOf: last.date, change30: null };
+        if (daily.updated) notes.push(`Daily data updated ${new Date(daily.updated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`);
+      }
+
+      // Live prices from Hyperliquid
+      try {
+        const [meta, ctxs] = await hlInfo({ type: 'metaAndAssetCtxs', dex: 'xyz' });
+        const names = meta.universe.map((u) => String(u.name).replace(/^.*:/, '').toUpperCase());
+        const map = { silver: ['SILVER'], gold: ['GOLD'], dxy: ['DXY', 'USDX'] };
+        await Promise.all(Object.entries(map).map(async ([k, opts]) => {
+          const i = names.findIndex((n) => opts.includes(n));
+          if (i < 0) return;
+          const coin = meta.universe[i].name;
+          const value = parseFloat(ctxs[i].markPx);
+          let change30 = null;
+          try {
+            const cs = await hlCandles(coin);
+            const cutoff = Date.now() - 30 * 86400e3;
+            const base = cs.filter((x) => x.t <= cutoff).pop() || cs[0];
+            if (base) change30 = (value / base.c - 1) * 100;
+          } catch (e) { /* no trend */ }
+          sig[k] = { value, change30, changeUnit: '%', asOf: 'live', source: coin };
+        }));
+      } catch (e) {
+        notes.push('Live prices could not load right now, so prices are from the last daily run.');
+      }
+
+      // Score each signal
+      const tiles = Object.entries(cfg).map(([k, c]) => {
+        const sg = sig[k] || {};
+        const v = sg.value;
+        let light = 'none', status = 'No data yet';
+        if (v != null && Number.isFinite(v)) {
+          const good = c.good === 'below' ? v < c.trigger : v > c.trigger;
+          const ch = sg.change30;
+          const towardGood = ch == null ? null : (c.good === 'below' ? ch < 0 : ch > 0);
+          if (good) { light = 'good'; status = k === 'silver' ? 'Above your warning line' : 'Supports the thesis'; }
+          else if (towardGood) { light = 'warn'; status = 'Not yet, but moving the right way'; }
+          else { light = 'bad'; status = k === 'silver' ? 'Below your warning line' : ch == null ? 'Against the thesis' : 'Against the thesis and moving away'; }
+        }
+        const chTxt = sg.change30 == null ? '' : sg.changeUnit === 'pts'
+          ? `${sg.change30 >= 0 ? '+' : ''}${sg.change30.toFixed(2)} pts in 30 days`
+          : `${fmtPct(sg.change30)} in 30 days`;
+        return { k, c, sg, light, status, chTxt };
+      });
+
+      const dotCls = { good: 'bg-hlTeal', warn: 'bg-hlAmber', bad: 'bg-hlRed', none: 'bg-hlMuted' };
+      const txtCls = { good: 'text-hlTeal', warn: 'text-hlAmber', bad: 'text-hlRed', none: 'text-hlMuted' };
+      const brdCls = { good: 'border-hlTeal/40', warn: 'border-hlAmber/40', bad: 'border-hlRed/50', none: 'border-hlBorder' };
+      $('trkGrid').innerHTML = tiles.map((t) => `
+        <div class="rounded-lg border ${brdCls[t.light]} bg-hlBg p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-medium text-hlMuted">${t.c.label}</div>
+            <span class="h-2 w-2 shrink-0 rounded-full ${dotCls[t.light]}"></span>
+          </div>
+          <div class="mt-1 font-mono text-lg font-bold text-white">${fmtSig(t.sg.value, t.c.unit)}</div>
+          <div class="text-[11px] ${txtCls[t.light]} font-medium">${t.status}</div>
+          <div class="mt-1 text-[10px] leading-snug text-hlMuted">
+            Trigger: ${t.c.good} ${fmtSig(t.c.trigger, t.c.unit)}${t.chTxt ? ` · ${t.chTxt}` : ''}${t.sg.extra ? ` · ${t.sg.extra}` : ''}<br>
+            ${t.sg.asOf ? (t.sg.asOf === 'live' ? 'Live from Hyperliquid' : `As of ${t.sg.asOf}`) : ''}
+          </div>
+          <div class="mt-1 text-[10px] leading-snug text-hlMuted/80">${TRK_WHY[t.k]}</div>
+        </div>`).join('') + `
+        <div class="rounded-lg border border-hlBorder bg-hlBg p-3">
+          <div class="text-[11px] font-medium text-hlMuted">Fed rate-cut odds</div>
+          <div class="mt-1 text-xs text-white">No free feed. Check CME FedWatch: rising odds of a cut support the thesis.</div>
+          <a class="mt-1 inline-block text-[11px] font-semibold text-hlTeal underline" href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener">Open FedWatch</a>
+        </div>`;
+
+      const scored = tiles.filter((t) => t.light !== 'none');
+      const goods = scored.filter((t) => t.light === 'good').length;
+      const warns = scored.filter((t) => t.light === 'warn').length;
+      $('trkSummary').textContent = scored.length
+        ? `${goods} of ${scored.length} signals support your thesis${warns ? `, ${warns} moving the right way` : ''}. ${goods >= 3 ? 'Several signals agree: the setup is improving.' : goods + warns >= 3 ? 'Mixed: wait for more signals to agree and hold for a couple of weeks.' : 'Most signals point against the thesis for now.'}`
+        : 'No signal data yet.';
+      notes.push('Prices are Hyperliquid perps and can differ slightly from official prices, especially on weekends. Trigger levels are starting points, not proven buy signals. When a signal crosses its trigger, the daily job opens a GitHub issue, which GitHub emails to you.');
+      $('trkFoot').textContent = notes.join(' ');
+      btn.disabled = false; btn.textContent = '↻ Refresh';
+    }
+    $('btnTracker').addEventListener('click', refreshTracker);
+    refreshTracker();
     $('inputTicker').addEventListener('change', (e) => {
       state.ticker = e.target.value.trim();
       refreshLive();

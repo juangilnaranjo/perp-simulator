@@ -1,0 +1,10 @@
+{
+  "note": "Trigger levels for the Silver Thesis Tracker. 'good' says which side of the trigger supports the thesis. Edit these numbers to change the alerts.",
+  "signals": {
+    "dxy":        { "label": "Dollar index (DXY)",        "good": "below", "trigger": 104,  "unit": "" },
+    "gold":       { "label": "Gold",                      "good": "above", "trigger": 3800, "unit": "$" },
+    "silver":     { "label": "Silver",                    "good": "above", "trigger": 38,   "unit": "$" },
+    "real_yield": { "label": "10-year real yield",        "good": "below", "trigger": 2.6,  "unit": "%" },
+    "slv_flow":   { "label": "SLV ounces, 30-day change", "good": "above", "trigger": 3,    "unit": "%" }
+  }
+}
