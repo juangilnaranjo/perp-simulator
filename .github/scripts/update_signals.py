@@ -180,6 +180,19 @@ def slv_ounces():
     raise ValueError(f"no ounces figure found; nearby text: {snippets[:6]!r}")
 
 
+SLV_XLS = ("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund/1467271812596.ajax"
+           "?fileType=xls&fileName=iShares-Silver-Trust_fund&dataType=fund")
+
+
+def slv_probe():
+    """Temporary: describe the iShares fund download so we can parse its history."""
+    x = http(SLV_XLS, timeout=60)
+    names = re.findall(r'ss:Name="([^"]+)"', x)[:10]
+    i = x.find("Historical")
+    cells = re.findall(r"<ss:Data[^>]*>([^<]*)</ss:Data>", x[i:i + 20000]) if i >= 0 else []
+    return f"len={len(x)} sheets={names} first_cells={cells[:40]}"
+
+
 def side(cfg, value):
     if value is None:
         return None
@@ -234,6 +247,10 @@ def main():
     except Exception as e:
         errors.append(f"slv: {e}")
 
+    try:
+        errors.append("slv probe: " + slv_probe())
+    except Exception as e:
+        errors.append(f"slv probe failed: {e}")
     hist = [h for h in store.get("history", []) if h.get("date") != today]
     # 30-day change in SLV ounces, from our own history
     past = [h for h in hist if h.get("slv_ounces") and (datetime.fromisoformat(today) - datetime.fromisoformat(h["date"])).days >= 28]
