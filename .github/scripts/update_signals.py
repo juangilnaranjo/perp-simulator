@@ -185,14 +185,14 @@ SLV_XLS = ("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund
 
 
 def slv_probe():
-    """Temporary: look for holdings history in iShares responses."""
+    """Temporary: look for daily flows data embedded in the iShares page."""
     out = []
-    x = http(SLV_XLS, timeout=60)
-    out.append("xls head=" + repr(x[:160]))
     page = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund", timeout=60)
-    for key in ("Shares Outstanding", "sharesOutstanding", "navData", "historical", "Historical", "performanceData", "ounces", "1467271812596"):
-        idxs = [m.start() for m in re.finditer(re.escape(key), page)][:3]
-        out.append(f"{key}: {len(idxs)} hits " + " || ".join(repr(re.sub(r"\s+", " ", page[i:i + 160])) for i in idxs[:2]))
+    keys = sorted(set(k for k in re.findall(r"&quot;([A-Za-z]*[Ff]low[A-Za-z]*)&quot;", page)))[:40]
+    out.append("flow keys=" + ",".join(keys))
+    for key in ("fundFlows", "dailyFlows", "netFlows", "flowsChart", "chartData", "performanceChart", ".ajax"):
+        idxs = [m.start() for m in re.finditer(re.escape(key), page)][:2]
+        out.append(f"{key}: " + " || ".join(repr(re.sub(r"\s+", " ", page[max(0, i - 60):i + 200])) for i in idxs))
     return " ## ".join(out)
 
 
