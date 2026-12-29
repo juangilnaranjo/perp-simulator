@@ -16,13 +16,13 @@
   },
   {
    "date": "2026-12-29",
-   "silver": 41.921,
+   "silver": 41.187,
    "silver_ticker": "xyz:SILVER",
-   "gold": 3598.5,
+   "gold": 3546.5,
    "gold_ticker": "xyz:GOLD",
-   "dxy_index": 106.36,
-   "dxy_index_date": "2026-12-28",
-   "dxy_index_change30": 2.4,
+   "dxy_index": 106.5,
+   "dxy_index_date": "2026-12-29",
+   "dxy_index_change30": 2.54,
    "real_yield": 2.87,
    "real_yield_date": "2026-12-28",
    "real_yield_source": "treasury",
@@ -36,16 +36,15 @@
   "real_yield": "bad",
   "dxy_index": "bad"
  },
- "updated": "2026-12-29T02:12+00:00",
+ "updated": "2026-12-29T20:47+00:00",
  "errors": [
-  "fred: The read operation timed out",
-  "slv probe: flow keys= ## fundFlows:  ## dailyFlows:  ## netFlows:  ## flowsChart:  ## chartData:  ## performanceChart:  ## .ajax: "
+  "fred: The read operation timed out"
  ],
  "fed": {
   "lower": 4.0,
   "upper": 4.25,
   "effr": 4.14,
-  "as_of": "2026-12-24",
+  "as_of": "2026-12-28",
   "last_change": {
    "date": "2026-12-10",
    "from": [
