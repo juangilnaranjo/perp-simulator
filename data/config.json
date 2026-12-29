@@ -30,7 +30,7 @@
       "weight": 30
     },
     "slv_flow": {
-      "label": "SLV ounces, 30-day change",
+      "label": "SLV fund flows (ounces in trust)",
       "good": "above",
       "trigger": 3,
       "unit": "%",

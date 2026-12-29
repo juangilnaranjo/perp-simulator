@@ -180,22 +180,6 @@ def slv_ounces():
     raise ValueError(f"no ounces figure found; nearby text: {snippets[:6]!r}")
 
 
-SLV_XLS = ("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund/1467271812596.ajax"
-           "?fileType=xls&fileName=iShares-Silver-Trust_fund&dataType=fund")
-
-
-def slv_probe():
-    """Temporary: look for daily flows data embedded in the iShares page."""
-    out = []
-    page = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund", timeout=60)
-    keys = sorted(set(k for k in re.findall(r"&quot;([A-Za-z]*[Ff]low[A-Za-z]*)&quot;", page)))[:40]
-    out.append("flow keys=" + ",".join(keys))
-    for key in ("fundFlows", "dailyFlows", "netFlows", "flowsChart", "chartData", "performanceChart", ".ajax"):
-        idxs = [m.start() for m in re.finditer(re.escape(key), page)][:2]
-        out.append(f"{key}: " + " || ".join(repr(re.sub(r"\s+", " ", page[max(0, i - 60):i + 200])) for i in idxs))
-    return " ## ".join(out)
-
-
 def side(cfg, value):
     if value is None:
         return None
@@ -250,10 +234,6 @@ def main():
     except Exception as e:
         errors.append(f"slv: {e}")
 
-    try:
-        errors.append("slv probe: " + slv_probe())
-    except Exception as e:
-        errors.append(f"slv probe failed: {e}")
     hist = [h for h in store.get("history", []) if h.get("date") != today]
     # 30-day change in SLV ounces, from our own history
     past = [h for h in hist if h.get("slv_ounces") and (datetime.fromisoformat(today) - datetime.fromisoformat(h["date"])).days >= 28]

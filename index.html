@@ -2026,7 +2026,7 @@
       gold:       { label: 'Gold',                      good: 'above', trigger: 3800, unit: '$', weight: 25 },
       silver:     { label: 'Silver',                    good: 'above', trigger: 38,   unit: '$', weight: 0 },
       real_yield: { label: '10-year real yield',        good: 'below', trigger: 2.6,  unit: '%', weight: 30 },
-      slv_flow:   { label: 'SLV ounces, 30-day change', good: 'above', trigger: 3,    unit: '%', weight: 15 },
+      slv_flow:   { label: 'SLV fund flows (ounces in trust)', good: 'above', trigger: 3,    unit: '%', weight: 15 },
     };
     const TRK_WHY = {
       dxy_index: 'A weaker dollar makes metals cheaper for the rest of the world. Calculated from ECB exchange rates with the official DXY formula.',
@@ -2112,7 +2112,18 @@
         const sf = h.filter((r) => r.slv_flow != null).pop();
         const so = h.filter((r) => r.slv_ounces != null).pop();
         if (sf) sig.slv_flow = { value: sf.slv_flow, asOf: sf.date, extra: so ? `${(so.slv_ounces / 1e6).toFixed(1)}M oz` : '' };
-        else if (so) sig.slv_flow = { value: null, asOf: so.date, extra: `${(so.slv_ounces / 1e6).toFixed(1)}M oz now. The 30-day change needs a month of daily data.` };
+        else if (so) {
+          // iShares only publishes today's figure, so the 30-day change builds up from our own daily records
+          const first = h.find((r) => r.slv_ounces != null);
+          const days = Math.round((new Date(so.date) - new Date(first.date)) / 86400e3);
+          const ready = new Date(first.date + 'T12:00:00'); ready.setDate(ready.getDate() + 30);
+          const since = days > 0 ? (so.slv_ounces / first.slv_ounces - 1) * 100 : null;
+          sig.slv_flow = {
+            value: null, asOf: so.date, display: `${(so.slv_ounces / 1e6).toFixed(1)}M oz`,
+            status: `Collecting history: day ${days + 1} of 30`,
+            extra: `${since !== null ? `${fmtPct(since)} since ${first.date}. ` : ''}The 30-day change and score start around ${ready.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
+          };
+        }
         for (const k of ['silver', 'gold']) if (last[k] != null) sig[k] = { value: last[k], asOf: last.date, change30: null };
         const dx = h.filter((r) => r.dxy_index != null).pop();
         if (dx) sig.dxy_index = { value: dx.dxy_index, change30: dx.dxy_index_change30 ?? null, changeUnit: '%', asOf: dx.dxy_index_date || dx.date };
@@ -2164,7 +2175,7 @@
       const tiles = Object.entries(cfg).sort((a, b) => (b[1].weight ?? 0) - (a[1].weight ?? 0)).map(([k, c]) => {
         const sg = sig[k] || {};
         const v = sg.value;
-        let light = 'none', status = 'No data yet';
+        let light = 'none', status = sg.status || 'No data yet';
         if (v != null && Number.isFinite(v)) {
           const good = c.good === 'below' ? v < c.trigger : v > c.trigger;
           const ch = sg.change30;
@@ -2188,7 +2199,7 @@
             <div class="text-[11px] font-medium text-hlMuted">${t.c.label}</div>
             <span class="flex items-center gap-1.5"><span class="rounded bg-hlPanelLight px-1.5 py-px font-mono text-[10px] text-hlText">${t.c.weight ? `${t.c.weight}%` : 'warning only'}</span><span class="h-2 w-2 shrink-0 rounded-full ${dotCls[t.light]}"></span></span>
           </div>
-          <div class="mt-1 font-mono text-lg font-bold text-white">${fmtSig(t.sg.value, t.c.unit)}</div>
+          <div class="mt-1 font-mono text-lg font-bold text-white">${t.sg.value == null && t.sg.display ? t.sg.display : fmtSig(t.sg.value, t.c.unit)}</div>
           <div class="text-[11px] ${txtCls[t.light]} font-medium">${t.status}</div>
           <div class="mt-1 text-[10px] leading-snug text-hlMuted">
             Trigger: ${t.c.good} ${fmtSig(t.c.trigger, t.c.unit)}${t.chTxt ? ` · ${t.chTxt}` : ''}${t.sg.extra ? ` · ${t.sg.extra}` : ''}<br>
@@ -2223,7 +2234,7 @@
             <span class="font-mono text-base font-bold ${scoreCls}">Thesis score ${score}/100</span>
             <span class="inline-block h-2 w-32 overflow-hidden rounded-full bg-hlBg align-middle"><span class="block h-full ${barCls}" style="width:${score}%"></span></span>
           </span>
-          <span class="mt-0.5 block">${verdict}${missing.length ? ` Not scored yet (no data): ${missing.map((p) => p.label).join(', ')}.` : ''}${silverT && silverT.light === 'bad' ? ' <strong class="text-hlRed">Silver is below your warning line.</strong>' : ''}</span>`;
+          <span class="mt-0.5 block">${verdict}${missing.length ? ` Not scored yet: ${missing.map((p) => p.label).join(', ')}.` : ''}${silverT && silverT.light === 'bad' ? ' <strong class="text-hlRed">Silver is below your warning line.</strong>' : ''}</span>`;
       }
       notes.unshift(`Score: each signal counts by its weight (${parts.map((p) => `${p.label} ${p.w}%`).join(', ')}). Green counts fully, amber half, red zero, and signals with no data are left out. The weights are a judgment call, not a tested model. Change them in data/config.json.`);
       notes.push('Prices are Hyperliquid perps and can differ slightly from official prices, especially on weekends. Trigger levels are starting points, not proven buy signals. When a signal crosses its trigger, the daily job opens a GitHub issue, which GitHub emails to you.');
