@@ -16,9 +16,9 @@
   },
   {
    "date": "2026-12-29",
-   "silver": 41.93,
+   "silver": 41.921,
    "silver_ticker": "xyz:SILVER",
-   "gold": 3597.8,
+   "gold": 3598.5,
    "gold_ticker": "xyz:GOLD",
    "dxy_index": 106.36,
    "dxy_index_date": "2026-12-28",
@@ -36,10 +36,10 @@
   "real_yield": "bad",
   "dxy_index": "bad"
  },
- "updated": "2026-12-29T02:11+00:00",
+ "updated": "2026-12-29T02:12+00:00",
  "errors": [
   "fred: The read operation timed out",
-  "slv probe: xls head='<!DOCTYPE html>\\n<html xmlns=\"http://www.w3.org/1999/xhtml\" prefix=\"og: http://ogp.me/ns#\" lang=\"en-US\" xml:lang=\"en-US\">\\n<head>\\n<link rel=\"preload\" href=\"/blk-o' ## Shares Outstanding: 3 hits 'Shares Outstanding&quot;}],&quot;label.navdata.totalnetassets&quot;:[{&quot;metadata&quot;:null,&quot;text&quot;:&quot;Net Assets&quot;}],&quot;label.navdata.un' || 'Shares Outstanding&quot;,&quot;formattedValue&quot;:&quot;559,050,000&quot;,&quot;sortOrder&quot;:46,&quot;prefix&quot;:null,&quot;infoBubble&quot;:&quot;&quot;' ## sharesOutstanding: 3 hits 'sharesOutstanding&quot;:{&quot;visible&quot;:true,&quot;label&quot;:&quot;Shares Outstanding&quot;,&quot;formattedValue&quot;:&quot;559,050,000&quot;,&quot;sort' || 'sharesOutstanding&quot;},&quot;thirtyDayAverageVolume&quot;:{&quot;visible&quot;:true,&quot;label&quot;:&quot;30 Day Avg. Volume&quot;,&quot;formattedValue&quot' ## navData: 0 hits  ## historical: 3 hits 'historicalFlows&quot;:&quot;Historical Flows&quot;,&quot;performance.chart.dailyflows.net&quot;:&quot;$Daily Netflows&quot;,&quot;performance.chart.eightAm&quot' || 'historical-prefix&quot;:&quot;&quot;,&quot;performance.returns.levelCalced&quot;:&quot;Reference Benchmark&quot;,&quot;performance.returns.lipperDenominator&quo' ## Historical: 3 hits 'Historical Flows&quot;,&quot;performance.chart.dailyflows.net&quot;:&quot;$Daily Netflows&quot;,&quot;performance.chart.eightAm&quot;:&quot;NAV: 8:00 AM ET&quot' || 'Historical NAVs&quot;,&quot;performance.chart.navLabel&quot;:&quot;&quot;,&quot;performance.chart.price&quot;:&quot;Historical Prices&quot;,&quot;performance.ch' ## performanceData: 3 hits 'performanceData&quot;:{&quot;name&quot;:&quot;performanceData&quot;,&quot;fullName&quot;:&quot;performance.performanceData&quot;,&quot;visible&quot;:true,&quot;' || 'performanceData&quot;,&quot;fullName&quot;:&quot;performance.performanceData&quot;,&quot;visible&quot;:true,&quot;active&quot;:true,&quot;sortOrder&quot;:null,&' ## ounces: 3 hits 'ouncesheld&quot;:[{&quot;metadata&quot;:null,&quot;text&quot;:&quot;Ounces Held&quot;}],&quot;label.holdinganalyticdata.stockholdingpercent&quot;:[{&quot;metada' || 'ounces&quot;:{&quot;visible&quot;:true,&quot;label&quot;:&quot;Ounces in Trust&quot;,&quot;formattedValue&quot;:&quot;504,405,421.70&quot;,&quot;sortOrder&quot;' ## 1467271812596: 0 hits "
+  "slv probe: flow keys= ## fundFlows:  ## dailyFlows:  ## netFlows:  ## flowsChart:  ## chartData:  ## performanceChart:  ## .ajax: "
  ],
  "fed": {
   "lower": 4.0,
