@@ -185,12 +185,15 @@ SLV_XLS = ("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund
 
 
 def slv_probe():
-    """Temporary: describe the iShares fund download so we can parse its history."""
+    """Temporary: look for holdings history in iShares responses."""
+    out = []
     x = http(SLV_XLS, timeout=60)
-    names = re.findall(r'ss:Name="([^"]+)"', x)[:10]
-    i = x.find("Historical")
-    cells = re.findall(r"<ss:Data[^>]*>([^<]*)</ss:Data>", x[i:i + 20000]) if i >= 0 else []
-    return f"len={len(x)} sheets={names} first_cells={cells[:40]}"
+    out.append("xls head=" + repr(x[:160]))
+    page = http("https://www.ishares.com/us/products/239855/ishares-silver-trust-fund", timeout=60)
+    for key in ("Shares Outstanding", "sharesOutstanding", "navData", "historical", "Historical", "performanceData", "ounces", "1467271812596"):
+        idxs = [m.start() for m in re.finditer(re.escape(key), page)][:3]
+        out.append(f"{key}: {len(idxs)} hits " + " || ".join(repr(re.sub(r"\s+", " ", page[i:i + 160])) for i in idxs[:2]))
+    return " ## ".join(out)
 
 
 def side(cfg, value):
