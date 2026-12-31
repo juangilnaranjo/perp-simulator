@@ -41,6 +41,20 @@
    "real_yield_date": "2026-12-29",
    "real_yield_source": "treasury",
    "slv_ounces": 505758277.7
+  },
+  {
+   "date": "2026-12-31",
+   "silver": 42.426,
+   "silver_ticker": "xyz:SILVER",
+   "gold": 3579.2,
+   "gold_ticker": "xyz:GOLD",
+   "dxy_index": 107.08,
+   "dxy_index_date": "2026-12-31",
+   "dxy_index_change30": 2.68,
+   "real_yield": 3.01,
+   "real_yield_date": "2026-12-31",
+   "real_yield_source": "treasury",
+   "slv_ounces": 505758277.7
   }
  ],
  "states": {
@@ -50,7 +64,7 @@
   "real_yield": "bad",
   "dxy_index": "bad"
  },
- "updated": "2026-12-30T20:15+00:00",
+ "updated": "2026-12-31T20:32+00:00",
  "errors": [
   "fred: The read operation timed out"
  ],
@@ -58,7 +72,7 @@
   "lower": 4.0,
   "upper": 4.25,
   "effr": 4.14,
-  "as_of": "2026-12-29",
+  "as_of": "2026-12-30",
   "last_change": {
    "date": "2026-12-10",
    "from": [
